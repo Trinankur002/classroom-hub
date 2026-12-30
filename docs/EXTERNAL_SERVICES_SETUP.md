@@ -150,6 +150,16 @@ You have **two choices**:
 
 ---
 
+### Production hosting note: Render is not a suitable self-hosting target for LiveKit media
+
+The ClassroomHub application can run on Render, but a self-hosted LiveKit media server needs public WebRTC media connectivity. LiveKit normally requires an inbound UDP media port range (or a configured UDP mux port), and may use TCP 7881 as a fallback. A Render Web Service exposes one public HTTP port; additional ports are only available over Render's private network, not as arbitrary public UDP media ports.
+
+Therefore, do not treat a successful LiveKit WebSocket connection or a healthy Render service as proof that audio/video will work. For production, use **LiveKit Cloud** (Option A) or host LiveKit on infrastructure that supports the required public UDP/TCP ports and networking. Keep the backend API key and secret in Render environment variables, and never put the secret in the frontend bundle or source control.
+
+When using a self-hosted LiveKit server, pass its API key mapping to the LiveKit process at runtime using `LIVEKIT_KEYS` (format: `api_key: api_secret`). The backend uses the matching `LIVEKIT_API_KEY` and `LIVEKIT_SECRET` values.
+
+---
+
 ### Option B: Run LiveKit Locally (Docker)
 
 Use this option if you want to test live video strictly on your own computer without creating a LiveKit Cloud account.
@@ -158,9 +168,9 @@ Use this option if you want to test live video strictly on your own computer wit
 2. Open a terminal in the `classroom-hub` folder and run:
    ```bash
    docker build -t classroom-livekit ./server/livekit
-   docker run -d --name classroom-livekit -p 7880:7880 -p 7881:7881 classroom-livekit
+   docker run -d --name classroom-livekit -p 7880:7880 -p 7881:7881 -e LIVEKIT_KEYS="devkey: secret" classroom-livekit
    ```
-   *(This uses the pre-configured `server/livekit/Dockerfile` and `server/livekit/livekit.yaml`.)*
+   *(The local-only development credentials are passed at runtime; they are not stored in the tracked LiveKit config.)*
 3. Check your **`server/.env`** has these local values:
    ```env
    LIVEKIT_URL=ws://localhost:7880
