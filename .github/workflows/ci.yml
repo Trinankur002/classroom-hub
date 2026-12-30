@@ -35,6 +35,10 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit -p tsconfig.build.json
 
+      - name: Run ESLint (non-blocking until legacy lint baseline is resolved)
+        continue-on-error: true
+        run: npm run lint
+
       - name: Run unit & regression tests
         run: npm test -- --runInBand
 
@@ -65,7 +69,7 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit -p tsconfig.app.json
 
-      - name: Run ESLint (non-blocking until legacy any warnings are resolved)
+      - name: Run ESLint (non-blocking until 84 legacy no-explicit-any errors are resolved)
         continue-on-error: true
         run: npm run lint
 

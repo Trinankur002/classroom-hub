@@ -25,7 +25,7 @@ services:
       - key: GCP_BUCKET_NAME
         sync: false
       - key: GCP_KEY_FILE
-        value: ./gcp-key.json
+        value: /etc/secrets/gcp-key.json
       - key: REDIS_HOST
         sync: false
       - key: REDIS_PORT

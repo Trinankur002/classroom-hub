@@ -21,13 +21,12 @@ import { StudentClassroom } from 'src/classrooms/entities/student-classroom.enti
 import { UsersService } from 'src/users/users.service';
 import { Role } from 'src/users/entities/role.enum';
 import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
+import { createGatewayCorsOrigin } from 'src/common/cors.config';
 
 @WebSocketGateway({
     namespace: '/live-session',
     cors: {
-        origin: process.env.NODE_ENV === 'production' && process.env.FRONTEND_URL
-            ? process.env.FRONTEND_URL.split(',').map((o) => o.trim()).filter(Boolean)
-            : true,
+        origin: createGatewayCorsOrigin(),
         credentials: true,
     },
 })

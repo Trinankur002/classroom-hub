@@ -6,6 +6,7 @@ import { AppLogger } from './logger/logger.service';
 import { AllExceptionsFilter } from './logger/all-exceptions.filter';
 import { LoggerMiddleware } from './logger/logger.middleware';
 import { runStartupMigrations } from './database/startup-migrations';
+import { buildCorsOptions, resolveCorsConfig } from './common/cors.config';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -18,6 +19,17 @@ async function bootstrap() {
 
   const appLogger = new AppLogger();
   appLogger.log('Starting Classroom Hub backend...');
+
+  // Fail fast on missing/invalid production CORS configuration before connecting to the DB.
+  const isProduction = process.env.NODE_ENV === 'production';
+  let corsConfig;
+  try {
+    corsConfig = resolveCorsConfig(process.env);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    appLogger.error(`Backend startup aborted due to invalid CORS configuration: ${reason}`);
+    process.exit(1);
+  }
 
   // Run pending TypeORM migrations BEFORE creating NestJS app or accepting requests.
   try {
@@ -36,39 +48,12 @@ async function bootstrap() {
   // Request logging middleware
   app.use((req, res, next) => new LoggerMiddleware(appLogger).use(req, res, next));
 
-  // CORS configuration: strict allowlist in production when FRONTEND_URL is set
-  const isProduction = process.env.NODE_ENV === 'production';
-  const configuredOrigins = (process.env.FRONTEND_URL || '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
-  if (isProduction && configuredOrigins.length > 0) {
-    app.enableCors({
-      origin: (origin, callback) => {
-        // Allow same-origin / server-to-server / curl requests without Origin header
-        if (!origin || configuredOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error(`Origin ${origin} not allowed by CORS`), false);
-      },
-      methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-      allowedHeaders: 'Content-Type, Authorization',
-      credentials: true,
-    });
-  } else {
-    if (isProduction && configuredOrigins.length === 0) {
-      appLogger.warn(
-        'NODE_ENV=production without FRONTEND_URL configured. Falling back to reflecting request origin; set FRONTEND_URL to restrict CORS.',
-      );
-    }
-    app.enableCors({
-      origin: true,
-      methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-      allowedHeaders: 'Content-Type, Authorization',
-      credentials: true,
-    });
-  }
+  // CORS configuration: strict validated allowlist in production (fail-closed)
+  app.enableCors(
+    buildCorsOptions(corsConfig, (origin) => {
+      appLogger.warn(`Blocked CORS request from unapproved origin: ${origin}`);
+    }),
+  );
 
   app.setGlobalPrefix('api', {
     exclude: ['health', 'api/health'],

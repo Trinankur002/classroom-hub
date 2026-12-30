@@ -15,6 +15,7 @@ import { WEBSOCKET_EVENTS } from 'src/common/websocket-events.enum';
 import { UsersService } from 'src/users/users.service';
 import { Role } from 'src/users/entities/role.enum';
 import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
+import { createGatewayCorsOrigin } from 'src/common/cors.config';
 
 interface JwtPayload {
   sub: string;
@@ -29,7 +30,10 @@ interface SendMessagePayload {
 }
 
 @WebSocketGateway({
-  cors: true,
+  cors: {
+    origin: createGatewayCorsOrigin(),
+    credentials: true,
+  },
 })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(ChatGateway.name);

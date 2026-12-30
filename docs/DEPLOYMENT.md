@@ -13,7 +13,7 @@ Real credentials (such as `server/gcp-key.json` and `.env`) are excluded via `.d
 - `FRONTEND_URL` — comma-separated allowed origins (e.g. `https://your-app.onrender.com`)
 - `ENABLE_SWAGGER=false` — disables `/api-docs` in production
 - `LIVEKIT_API_KEY`, `LIVEKIT_SECRET`, `LIVEKIT_URL` — production LiveKit server credentials (never use `devkey`/`secret`)
-- *(Optional)* `GCP_PROJECT_ID`, `GCP_BUCKET_NAME`, `GCP_KEY_FILE` (mounted secret file)
+- *(Optional)* `GCP_PROJECT_ID`, `GCP_BUCKET_NAME`, `GCP_KEY_FILE` (`/etc/secrets/gcp-key.json` on Render Secret Files; `./gcp-key.json` locally)
 - *(Optional)* `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `APP_NAME`
 - *(Optional)* `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - *(Optional)* `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_TLS`

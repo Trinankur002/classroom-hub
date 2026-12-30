@@ -151,11 +151,13 @@ export class AppService {
       keyFileFound?: boolean;
     };
     if (process.env.GCP_BUCKET_NAME) {
-      const keyFile = process.env.GCP_KEY_FILE || './gcp-key.json';
-      const keyPath = path.isAbsolute(keyFile)
-        ? keyFile
-        : path.resolve(process.cwd(), keyFile);
-      const keyExists = fs.existsSync(keyPath);
+      const keyFile = process.env.GCP_KEY_FILE?.trim();
+      const keyPath = keyFile
+        ? path.isAbsolute(keyFile)
+          ? keyFile
+          : path.resolve(process.cwd(), keyFile)
+        : null;
+      const keyExists = keyPath ? fs.existsSync(keyPath) : false;
 
       storageStatus = {
         status: keyExists ? 'online' : 'degraded',

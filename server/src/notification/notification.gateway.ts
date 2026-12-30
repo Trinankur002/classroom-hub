@@ -8,10 +8,11 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { createGatewayCorsOrigin } from 'src/common/cors.config';
 
 @WebSocketGateway({
   namespace: '/notifications',
-  cors: { origin: true, credentials: true },
+  cors: { origin: createGatewayCorsOrigin(), credentials: true },
 })
 @Injectable()
 export class NotificationGateway implements OnGatewayConnection, OnGatewayDisconnect {

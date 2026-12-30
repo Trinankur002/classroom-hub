@@ -34,6 +34,13 @@ async function startLiveKit() {
     const livekitPath = path.join(__dirname, "livekit-server.exe")
     const configPath = path.join(__dirname, "livekit.yaml")
 
+    if (!fs.existsSync(livekitPath)) {
+        console.warn(
+            `LiveKit binary not found at ${livekitPath}. Use LiveKit Cloud or Docker (see docs/EXTERNAL_SERVICES_SETUP.md).`
+        )
+        return
+    }
+
     const livekit = spawn(livekitPath, ["--config", configPath], {
         stdio: "inherit",
     })
