@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import { ParticipantRole } from '../live-session.types';
 
@@ -15,6 +15,12 @@ export class LivekitService {
             allowStudentScreenShare?: boolean;
         },
     ): Promise<string> {
+        const apiKey = process.env.LIVEKIT_API_KEY?.trim();
+        const apiSecret = process.env.LIVEKIT_SECRET?.trim();
+        if (!apiKey || !apiSecret) {
+            throw new ServiceUnavailableException('LiveKit credentials are not configured.');
+        }
+
         const canPublishSources = role === ParticipantRole.TEACHER
             ? [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE]
             : [
@@ -25,8 +31,8 @@ export class LivekitService {
         const canPublish = canPublishSources.length > 0;
 
         const token = new AccessToken(
-            process.env.LIVEKIT_API_KEY,
-            process.env.LIVEKIT_SECRET,
+            apiKey,
+            apiSecret,
             {
                 identity: userId,
                 name: userName || userId,

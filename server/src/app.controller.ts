@@ -13,14 +13,16 @@ export class AppController {
   }
 
   @ApiOperation({ summary: 'Health check endpoint for cron-job.org and uptime monitors (/health)' })
-  @ApiResponse({ status: 200, description: 'Returns real-time health status of database, redis, livekit, and storage.' })
+  @ApiResponse({ status: 200, description: 'Database is reachable.' })
+  @ApiResponse({ status: 503, description: 'Database is unavailable.' })
   @Get('health')
   getHealth() {
     return this.appService.checkHealth();
   }
 
   @ApiOperation({ summary: 'Health check endpoint under API prefix (/api/health)' })
-  @ApiResponse({ status: 200, description: 'Returns real-time health status of database, redis, livekit, and storage.' })
+  @ApiResponse({ status: 200, description: 'Database is reachable.' })
+  @ApiResponse({ status: 503, description: 'Database is unavailable.' })
   @Get('api/health')
   getApiHealth() {
     return this.appService.checkHealth();

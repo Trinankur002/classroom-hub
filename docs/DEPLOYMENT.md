@@ -20,11 +20,11 @@ Real credentials (such as `server/gcp-key.json` and `.env`) are excluded via `.d
 
 ### Uptime Monitoring
 
-Configure a periodic `GET` request (e.g., every 10 minutes on `cron-job.org`) to `/health`. The public endpoint returns only `{ status, timestamp, uptimeSeconds }`. Detailed diagnostics are restricted to authenticated `SuperAdmin` users at `GET /api/admin/system/health`.
+Configure a periodic `GET` request (e.g., every 10 minutes on `cron-job.org`) to `/health`. The public endpoint returns HTTP `200` with `{ status: "healthy", timestamp, uptimeSeconds }` when PostgreSQL is reachable and HTTP `503` with `{ status: "unhealthy", timestamp, uptimeSeconds }` when it is unavailable. Detailed diagnostics are restricted to authenticated `SuperAdmin` users at `GET /api/admin/system/health`.
 
 ### LiveKit Local Setup
 
-See `server/livekit/Dockerfile` and `server/livekit/livekit.yaml` for local LiveKit development. For production, deploy LiveKit separately with strong generated API keys.
+See `server/livekit/Dockerfile` and `server/livekit/livekit.yaml` for local LiveKit development. API keys are not committed to `livekit.yaml`; pass them at runtime via `LIVEKIT_KEYS` (`api_key: api_secret`). For production, use LiveKit Cloud or deploy LiveKit separately on infrastructure that supports public WebRTC UDP/TCP media ports (Render Web Services are not suitable for self-hosting LiveKit media).
 
 For a step-by-step beginner guide covering both **Google Cloud Storage (`gcp-key.json`)** and **LiveKit (Cloud or local Docker)**, see [docs/EXTERNAL_SERVICES_SETUP.md](EXTERNAL_SERVICES_SETUP.md).
 

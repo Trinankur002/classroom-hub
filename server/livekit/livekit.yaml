@@ -5,8 +5,7 @@ rtc:
   use_external_ip: true
   allow_tcp_fallback: true
 
-keys:
-  devkey: secret
+# API keys are injected at runtime via the LIVEKIT_KEYS environment variable.
 
 room:
   auto_create: true

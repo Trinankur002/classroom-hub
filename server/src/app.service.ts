@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -21,19 +21,25 @@ export class AppService {
    * Intentionally omits hostnames, bucket names, versions, memory, and raw errors.
    */
   async checkHealth() {
-    let dbOnline = false;
+    const timestamp = new Date().toISOString();
+    const uptimeSeconds = Math.floor(process.uptime());
+
     try {
       await this.dataSource.query('SELECT 1');
-      dbOnline = true;
+      return {
+        status: 'healthy',
+        timestamp,
+        uptimeSeconds,
+      };
     } catch {
-      dbOnline = false;
+      // Render treats 2xx/3xx as healthy. Return HTTP 503 when PostgreSQL
+      // is unavailable so readiness checks cannot report a false positive.
+      throw new ServiceUnavailableException({
+        status: 'unhealthy',
+        timestamp,
+        uptimeSeconds,
+      });
     }
-
-    return {
-      status: dbOnline ? 'healthy' : 'unhealthy',
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.floor(process.uptime()),
-    };
   }
 
   /**
