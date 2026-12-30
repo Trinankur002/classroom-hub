@@ -18,7 +18,8 @@ COPY web/ ./
 
 # In single-container deployment, API requests use same-origin /api
 ENV VITE_BACKEND_API_URL=/api
-ARG VITE_LIVEKIT_WS_URL=wss://classroom-hub-livekit.onrender.com
+# Prefer runtime LIVEKIT_URL from the backend; override via --build-arg only if needed
+ARG VITE_LIVEKIT_WS_URL=
 ENV VITE_LIVEKIT_WS_URL=$VITE_LIVEKIT_WS_URL
 
 # Build production bundle -> /app/web/dist
