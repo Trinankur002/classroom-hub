@@ -15,7 +15,7 @@ export class EventsController {
     @ApiQuery({name: 'limit', required: false, type: Number})
     async getNewMentionEvents(@Request() req: any, @Query('limit') limit: number = 5) {
         return await this.eventService.getEventsCustomize({
-            actorId: req.user.id, 
+            targetUserId: req.user.id,
             type: EventType.MENTION
         }, limit);
     }

@@ -120,8 +120,9 @@ export class ClassroomsController {
     @UploadedFiles() files: Express.Multer.File[],
     @Request() req,
   ) {
-    console.log('controller function called .');
-    
+    if (req.user.role !== Role.Teacher) {
+      throw new ForbiddenException('Only teachers can create announcements.');
+    }
     return this.classroomsService.createAnnouncementWithFiles(body, files, req.user);
   }
 
@@ -129,7 +130,9 @@ export class ClassroomsController {
   @ApiParam({ name: 'classroomId', description: 'Classroom ID (UUID)' })
   async getAnnouncements(
     @Param('classroomId') classroomId: string,
+    @Request() req,
   ): Promise<ClassroomAnnouncement[]> {
+    await this.classroomsService.assertUserBelongsToClassroom(req.user.id, classroomId);
     return this.classroomsService.getAnnouncements(classroomId);
   }
 

@@ -3,8 +3,10 @@ import { Assignment, AssignmentGradeHistoryEntry, AssignmentSubmissionStatus } f
 import { In, LessThan, Repository } from "typeorm";
 import { InjectRepository } from "@nestjs/typeorm";
 import { FileService } from "src/fileServices/file.service";
+import { assertValidEducationalFiles, sanitizeFilename } from "src/fileServices/file-validation";
 import { FileEntity } from "src/fileServices/file.entity";
 import { ClassroomAnnouncement } from "src/classrooms/entities/classroom-announcement.entity";
+import { StudentClassroom } from "src/classrooms/entities/student-classroom.entity";
 import { Role } from "src/users/entities/role.enum";
 import { User } from "src/users/entities/user.entity";
 import { v4 as uuid } from 'uuid';
@@ -21,11 +23,26 @@ export class AssignmentService {
         private assignmentRepository: Repository<Assignment>,
         @InjectRepository(ClassroomAnnouncement)
         private announcementRepository: Repository<ClassroomAnnouncement>,
+        @InjectRepository(StudentClassroom)
+        private studentClassroomRepository: Repository<StudentClassroom>,
         @InjectRepository(User)
         private userRepository: Repository<User>,
         private fileService: FileService,
         private eventService: EventService,
     ) { }
+
+    private async assertStudentEnrolled(classroomId: string, studentId: string): Promise<void> {
+        const membership = await this.studentClassroomRepository.findOne({
+            where: { classroomId, studentId },
+            select: ['id'],
+        });
+        if (!membership) {
+            throw new HttpException(
+                'You are not enrolled in this classroom.',
+                HttpStatus.FORBIDDEN,
+            );
+        }
+    }
 
     private appendGradeHistory(
         assignment: Assignment,
@@ -49,9 +66,9 @@ export class AssignmentService {
     }
 
     async submitAssignment(announcementid: string, user: User, files: Express.Multer.File[]) {
-        return await this.assignmentRepository.manager.transaction(async (manager) => {
-            // ... (existing code for finding student and announcement) ...
+        assertValidEducationalFiles(files);
 
+        return await this.assignmentRepository.manager.transaction(async (manager) => {
             const student = await this.userRepository.findOne({ where: { id: user.id, role: Role.Student } });
             if (!student) {
                 throw new HttpException('Student not found', HttpStatus.NOT_FOUND);
@@ -61,6 +78,12 @@ export class AssignmentService {
             if (!announcement) {
                 throw new HttpException('Announcement not found', HttpStatus.NOT_FOUND);
             }
+
+            if (!announcement.isAssignment) {
+                throw new HttpException('This announcement does not accept assignment submissions.', HttpStatus.BAD_REQUEST);
+            }
+
+            await this.assertStudentEnrolled(announcement.classroomId, student.id);
 
             const existingSubmissionCount = await manager.count(Assignment, {
                 where: {
@@ -76,7 +99,8 @@ export class AssignmentService {
             if (files?.length) {
                 await Promise.all(
                     files.map(async (file) => {
-                        const fileKey = `${uuid()}-${file.originalname}`;
+                        const safeName = sanitizeFilename(file.originalname);
+                        const fileKey = `${uuid()}-${safeName}`;
                         const gcsBucket = getBucket();
                         const blob = gcsBucket.file(fileKey);
 
@@ -91,7 +115,7 @@ export class AssignmentService {
                         });
 
                         const fileEntity = manager.create(FileEntity, {
-                            name: file.originalname,
+                            name: safeName,
                             role: user.role,
                             userId: user.id,
                             key: fileKey,
@@ -142,6 +166,8 @@ export class AssignmentService {
     }
 
     async getPendingForClassroomForStudent(classroomId: string, user: User): Promise<ClassroomAnnouncement[]> {
+        await this.assertStudentEnrolled(classroomId, user.id);
+
         const announcements = await this.announcementRepository.find({
             where: {
                 classroom: { id: classroomId },
@@ -166,6 +192,8 @@ export class AssignmentService {
     }
 
     async getSubmittedForClassroomForStudent(classroomId: string, user: User): Promise<Assignment[]> {
+        await this.assertStudentEnrolled(classroomId, user.id);
+
         return await this.assignmentRepository.find({
             where: {
                 studentId: user.id ,
@@ -202,6 +230,10 @@ export class AssignmentService {
 
     async getAllPendingAssignmentsForStudent(user: User): Promise<ClassroomAnnouncement[]> {
         const now = new Date();
+        const submittedAnnouncementIdsQuery = this.assignmentRepository
+            .createQueryBuilder('assignment')
+            .select('assignment.announcementId')
+            .where('assignment.studentId = :studentId', { studentId: user.id });
 
         return this.announcementRepository
             .createQueryBuilder('announcement')
@@ -209,19 +241,15 @@ export class AssignmentService {
             .innerJoin('announcement.classroom', 'classroom')
             .innerJoin('classroom.students', 'student_classroom', 'student_classroom.studentId = :studentId', { studentId: user.id })
             .where('announcement.isAssignment = true')
-            // .andWhere(qb => {
-            //     const subQuery = qb.subQuery()
-            //         .select('assignment.announcementId')
-            //         .from('assignment', 'assignment')
-            //         .where('assignment.studentId = :studentId');
-            //     return 'announcement.id NOT IN ' + subQuery.getQuery();
-            // })
-            .andWhere('(announcement.dueDate IS NULL OR announcement.dueDate >= :now)')
-            .setParameters({ studentId: user.id, now })
+            .andWhere(`announcement.id NOT IN (${submittedAnnouncementIdsQuery.getQuery()})`)
+            .andWhere('(announcement.dueDate IS NULL OR announcement.dueDate >= :now)', { now })
+            .setParameters(submittedAnnouncementIdsQuery.getParameters())
             .getMany();
     }
 
     async getMissedForClassroomForStudent(classroomId: string, user: User): Promise<ClassroomAnnouncement[]> {
+        await this.assertStudentEnrolled(classroomId, user.id);
+
         const now = new Date();
 
         const announcements = await this.announcementRepository.find({
@@ -355,6 +383,10 @@ export class AssignmentService {
 
         if (payload.grade !== undefined && Number.isNaN(payload.grade)) {
             throw new HttpException('Grade must be a valid number.', HttpStatus.BAD_REQUEST);
+        }
+
+        if (payload.grade !== undefined && payload.grade < 0) {
+            throw new HttpException('Grade cannot be negative.', HttpStatus.BAD_REQUEST);
         }
 
         if (

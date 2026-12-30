@@ -217,7 +217,7 @@ export default function Dashboard() {
     <div className="space-y-6 p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">{`Hello ${user.name.split(" ")[0]} 👋`}</h1>
+          <h1 className="text-3xl font-bold text-foreground">{`Hello ${(user?.name || "there").split(" ")[0]} 👋`}</h1>
           <p className="mt-1 text-muted-foreground">
             {userRole === "teacher"
               ? "Your classroom workspace for priorities, activity, and live teaching."
@@ -226,7 +226,9 @@ export default function Dashboard() {
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <ClassroomButton userRole={userRole} />
+          {(userRole === "teacher" || userRole === "student") && (
+            <ClassroomButton userRole={userRole} />
+          )}
           {userRole === "student" && (
             <>
               <Button variant="outline" onClick={() => navigate("/allmaterials/assignments")}>
@@ -506,12 +508,16 @@ export default function Dashboard() {
                 <CardContent className="space-y-3">
                   {feed?.lists.missedWork?.length ? (
                     feed.lists.missedWork.map((item) => (
-                      <div key={item.id} className="rounded-2xl border border-border/70 p-4">
+                      <button
+                        key={item.id}
+                        className="w-full rounded-2xl border border-border/70 p-4 text-left transition hover:border-primary/40"
+                        onClick={() => navigate("/allmaterials/assignments")}
+                      >
                         <p className="font-medium text-foreground">{item.title}</p>
                         <p className="mt-1 text-sm text-muted-foreground">
                           Missed on {formatDate(item.dueDate)}
                         </p>
-                      </div>
+                      </button>
                     ))
                   ) : (
                     <p className="text-sm text-muted-foreground">No missed assignments.</p>

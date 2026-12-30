@@ -244,7 +244,17 @@ export default function AllAssignments() {
                     </Sheet>
                 </div>
                 {userRole === "teacher" && (
-                    <Button onClick={() => navigate("/assignments/new")}>New Assignment</Button>
+                    <Button
+                        onClick={() => {
+                            toast({
+                                title: "Select a classroom",
+                                description: "Open a classroom to post a new assignment.",
+                            });
+                            navigate("/classrooms");
+                        }}
+                    >
+                        New Assignment
+                    </Button>
                 )}
             </div>
 

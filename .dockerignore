@@ -12,5 +12,8 @@ web/dist
 server/.env
 web/.env
 server/classroom-hub-backend.env
+server/gcp-key.json
+*gcp-key.json
+!server/example.gcp-key.json
 server/livekit/*.exe
 server/livekit/*.pid

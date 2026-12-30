@@ -11,6 +11,7 @@ import { ClassroomAnnouncement } from './entities/classroom-announcement.entity'
 import { CreateAnnouncementDto } from './dto/create-announcement.dto'; // Import CreateAnnouncementDto
 import { FileEntity } from '../fileServices/file.entity'; // Import FileEntity
 import { FileService } from '../fileServices/file.service'; // Import FileService
+import { assertValidEducationalFiles, sanitizeFilename } from '../fileServices/file-validation';
 import { getBucket } from 'src/fileServices/gcs.config';
 import { v4 as uuid } from 'uuid';
 import { CreateCommentDto } from './dto/create-comment.dto';
@@ -283,11 +284,19 @@ export class ClassroomsService {
         }
         const savedAnnouncement = await manager.save(announcement);
 
-        // 3. Associate files if provided
+        // 3. Associate files if provided (only unique files owned by the current user)
         if (data.filesIds?.length) {
+          const uniqueFileIds = Array.from(new Set(data.filesIds));
+          const ownedFiles = await manager.find(FileEntity, {
+            where: { id: In(uniqueFileIds), userId: user.id },
+            select: ['id'],
+          });
+          if (ownedFiles.length !== uniqueFileIds.length) {
+            throw new ForbiddenException('You can only attach files that you uploaded.');
+          }
           await manager.update(
             FileEntity,
-            { id: In(data.filesIds) },
+            { id: In(uniqueFileIds), userId: user.id },
             { announcementId: savedAnnouncement.id },
           );
         }
@@ -330,7 +339,7 @@ export class ClassroomsService {
     files: Express.Multer.File[],
     user: User,
   ): Promise<ClassroomAnnouncement> {
-    console.log('service called');
+    assertValidEducationalFiles(files);
 
     return this.classroomAnnouncementsRepository.manager.transaction(async (manager) => {
       // 1. Validate classroom ownership
@@ -378,7 +387,8 @@ export class ClassroomsService {
       if (files?.length) {
         await Promise.all(
           files.map(async (file) => {
-            const fileKey = `${uuid()}-${file.originalname}`;
+            const safeName = sanitizeFilename(file.originalname);
+            const fileKey = `${uuid()}-${safeName}`;
             const gcsBucket = getBucket();
             const blob = gcsBucket.file(fileKey);
 
@@ -393,7 +403,7 @@ export class ClassroomsService {
             });
 
             await manager.save(FileEntity, {
-              name: file.originalname,
+              name: safeName,
               role: user.role,
               userId: user.id,
               key: fileKey,
@@ -444,7 +454,6 @@ export class ClassroomsService {
 
       // 5. Event Logging
       if (savedAnnouncement.isAssignment) {
-        console.log('assignment posted');
         this.eventService.createEvent({
           type: EventType.ASSIGNMENT_CREATED,
           actorId: user.id,
@@ -609,9 +618,13 @@ export class ClassroomsService {
       classrooms = await this.findAllForUser(user);
 
       const classroomIds = classrooms.map(classroom => classroom.id);
+      if (!classroomIds.length) {
+        return [];
+      }
       announcements = await this.getAnnouncements(classroomIds, { isNote: true }, page, count);
     }
     else if (classroomId) {
+      await this.assertUserBelongsToClassroom(user.id, classroomId);
       announcements = await this.getAnnouncements(classroomId, { isNote: true }, page, count);
     }
     return announcements;
@@ -658,7 +671,32 @@ export class ClassroomsService {
       throw new NotFoundException(`Announcement with id ${announcementId} not found`);
     }
 
+    await this.assertUserBelongsToClassroom(user.id, announcement.classroomId);
+
+    // Defense-in-depth: strip any legacy password hash from stored JSONB comments before returning
+    if (Array.isArray(announcement.comments)) {
+      announcement.comments = announcement.comments.map((comment: any) => ({
+        ...comment,
+        sender: this.sanitizeUserSnapshot(comment.sender),
+        ...(comment.mentionedUser
+          ? { mentionedUser: this.sanitizeUserSnapshot(comment.mentionedUser) }
+          : {}),
+      }));
+    }
+
     return announcement;
+  }
+
+  private sanitizeUserSnapshot(user: any): any {
+    if (!user || typeof user !== 'object') return user;
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      avatarUrl: user.avatarUrl ?? null,
+      createdAt: user.createdAt,
+    };
   }
 
   async addCommentToAnouncement(data: CreateCommentDto, user: User): Promise<ClassroomAnnouncement> {
@@ -692,22 +730,23 @@ export class ClassroomsService {
       throw new ForbiddenException(`You are not authorized to comment on this announcement.`);
     }
 
-    // 2. Retrieve mentioned user if applicable
+    // 2. Retrieve mentioned user if applicable and verify they belong to this classroom
     let mentionedUser: User | null = null;
     if (data.mentionedUserId) {
       mentionedUser = await this.userService.findById(data.mentionedUserId);
       if (!mentionedUser) {
         throw new NotFoundException(`User with id ${data.mentionedUserId} not found`);
       }
+      await this.assertUserBelongsToClassroom(mentionedUser.id, announcement.classroomId);
     }
     const newComment: IClassroomComment = {
       content: data.content,
-      sender: user,
+      sender: this.sanitizeUserSnapshot(user),
       time: new Date(data.time),
     };
 
     if (mentionedUser) {
-      newComment.mentionedUser = mentionedUser;
+      newComment.mentionedUser = this.sanitizeUserSnapshot(mentionedUser);
 
       this.eventService.createEvent({
         type: EventType.MENTION,
@@ -724,6 +763,18 @@ export class ClassroomsService {
 
     announcement.comments.push(newComment);
     const savedAnnouncement = await this.classroomAnnouncementsRepository.save(announcement);
+
+    // Ensure any pre-existing legacy JSONB comments are also stripped before returning
+    if (Array.isArray(savedAnnouncement.comments)) {
+      savedAnnouncement.comments = savedAnnouncement.comments.map((comment: any) => ({
+        ...comment,
+        sender: this.sanitizeUserSnapshot(comment.sender),
+        ...(comment.mentionedUser
+          ? { mentionedUser: this.sanitizeUserSnapshot(comment.mentionedUser) }
+          : {}),
+      }));
+    }
+
     return savedAnnouncement;
   }
 
@@ -804,7 +855,7 @@ export class ClassroomsService {
       throw new NotFoundException('Announcement not found.');
     }
 
-    if (announcement.teacherId !== user.id && user.role !== Role.Teacher) {
+    if (announcement.teacherId !== user.id || user.role !== Role.Teacher) {
       throw new ForbiddenException('You do not have permission to delete this announcement.');
     }
 
@@ -826,6 +877,13 @@ export class ClassroomsService {
     if (!classroom) {
       throw new NotFoundException('Classroom not found.');
     }
+
+    const isOwnerTeacher = user.role === Role.Teacher && classroom.teacherId === user.id;
+    const isSelfLeave = user.role === Role.Student && user.id === studentId;
+    if (!isOwnerTeacher && !isSelfLeave) {
+      throw new ForbiddenException('You are not authorized to remove this student from the classroom.');
+    }
+
     const existing = await this.studentClassroomsRepository.findOne({
       where: { classroomId: classroom.id, studentId: studentId },
     });
@@ -903,9 +961,8 @@ export class ClassroomsService {
       await this.studentClassroomsRepository.delete({ classroomId: classroom.id });
       await this.classroomsRepository.delete(classroomId);
     } catch (error) {
-      if (error) {
-        this.logger.error(error)
-      }
+      this.logger.error(`Failed to delete classroom ${classroomId}`, error instanceof Error ? error.stack : String(error));
+      throw error;
     }
 
   }

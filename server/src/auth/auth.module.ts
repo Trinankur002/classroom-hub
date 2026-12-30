@@ -6,6 +6,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PassportModule } from '@nestjs/passport';
 import { JwtStrategy } from './jwt.strategy';
+import { RolesGuard } from './roles.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PasswordResetOtp } from './entities/password-reset-otp.entity';
 import { EmailModule } from 'src/email/email.module';
@@ -25,7 +26,8 @@ import { EmailModule } from 'src/email/email.module';
       }),
     }),
   ],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, RolesGuard],
   controllers: [AuthController],
+  exports: [AuthService, RolesGuard, JwtStrategy],
 })
 export class AuthModule {}

@@ -3,6 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { FindManyOptions, Repository } from "typeorm";
 import { Doubts } from "./doubts.entity";
 import { FileService } from "src/fileServices/file.service";
+import { assertValidEducationalFile, assertValidEducationalFiles, sanitizeFilename } from "src/fileServices/file-validation";
 import { ClassroomsService } from "src/classrooms/classrooms.service";
 import { UsersService } from "src/users/users.service";
 import { User } from "src/users/entities/user.entity";
@@ -35,6 +36,8 @@ export class DoubtsService {
     files: Express.Multer.File[],
     user: User,
   ): Promise<Doubts> {
+    assertValidEducationalFiles(files);
+
     return this.doubtsRepository.manager.transaction(
       async (manager) => {
         // 1. Validate classroom and that user is a student in it
@@ -55,7 +58,8 @@ export class DoubtsService {
         if (files?.length) {
           const fileEntities = await Promise.all(
             files.map(async (file) => {
-              const fileKey = `${uuid()}-${file.originalname}`;
+              const safeName = sanitizeFilename(file.originalname);
+              const fileKey = `${uuid()}-${safeName}`;
               const gcsBucket = getBucket();
               const blob = gcsBucket.file(fileKey);
 
@@ -70,7 +74,7 @@ export class DoubtsService {
               });
 
               return manager.create(FileEntity, {
-                name: file.originalname,
+                name: safeName,
                 role: user.role,
                 userId: user.id,
                 key: fileKey,
@@ -149,6 +153,10 @@ export class DoubtsService {
     file: Express.Multer.File,
     user: User,
   ): Promise<Doubts> {
+    if (file) {
+      assertValidEducationalFile(file);
+    }
+
     return this.doubtsRepository.manager.transaction(async (manager) => {
       const doubt = await manager.findOne(Doubts, {
         where: { id: data.doubtId },
@@ -174,7 +182,8 @@ export class DoubtsService {
       let fileForMessage: IClassroomFile | undefined = undefined;
 
       if (file) {
-        const fileKey = `${uuid()}-${file.originalname}`;
+        const safeName = sanitizeFilename(file.originalname);
+        const fileKey = `${uuid()}-${safeName}`;
         const gcsBucket = getBucket();
         const blob = gcsBucket.file(fileKey);
 
@@ -189,7 +198,7 @@ export class DoubtsService {
         });
 
         const newFileEntity = manager.create(FileEntity, {
-          name: file.originalname,
+          name: safeName,
           role: user.role,
           userId: user.id,
           key: fileKey,

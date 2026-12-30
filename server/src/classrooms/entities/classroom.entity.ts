@@ -11,6 +11,7 @@ import {
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 import { StudentClassroom } from './student-classroom.entity';
+import { Institution } from 'src/institutions/entities/institution.entity';
 
 @Entity('classrooms')
 export class Classroom {
@@ -33,6 +34,14 @@ export class Classroom {
   @ManyToOne(() => User)
   @JoinColumn({ name: 'teacherId' })
   teacher: User;
+
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  institutionId: string | null;
+
+  @ManyToOne(() => Institution, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'institutionId' })
+  institution?: Institution | null;
 
   @Column({ default: 0 })
   studentCount: number;

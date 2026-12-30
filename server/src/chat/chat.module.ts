@@ -12,6 +12,7 @@ import { Message } from './entities/message.entity';
 import { FileModule } from 'src/fileServices/file.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ClassroomsModule } from 'src/classrooms/classrooms.module';
+import { UsersModule } from 'src/users/users.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { ClassroomsModule } from 'src/classrooms/classrooms.module';
       Message,
     ]),
     forwardRef(() => ClassroomsModule),
+    UsersModule,
     FileModule,
     ConfigModule,
     JwtModule.registerAsync({

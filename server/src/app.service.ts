@@ -1,19 +1,47 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
+import { EmailService } from './email/email.service';
+import { LiveSession } from './live-session/entities/live-session.entity';
 
 @Injectable()
 export class AppService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    @Optional() private readonly emailService?: EmailService,
+  ) {}
 
   getHello(): string {
     return 'Hello World!';
   }
 
+  /**
+   * Minimal public health check for uptime monitors (e.g. cron-job.org).
+   * Intentionally omits hostnames, bucket names, versions, memory, and raw errors.
+   */
   async checkHealth() {
+    let dbOnline = false;
+    try {
+      await this.dataSource.query('SELECT 1');
+      dbOnline = true;
+    } catch {
+      dbOnline = false;
+    }
+
+    return {
+      status: dbOnline ? 'healthy' : 'unhealthy',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+    };
+  }
+
+  /**
+   * Detailed infrastructure diagnostics strictly for authenticated SuperAdmin monitoring.
+   */
+  async checkDetailedHealth() {
     // 1. Database Check
-    let dbStatus: { status: 'online' | 'offline'; latencyMs?: number; error?: string; provider?: string };
+    let dbStatus: { status: 'online' | 'offline'; latencyMs?: number; error?: string; provider: string };
     const dbStart = Date.now();
     try {
       await this.dataSource.query('SELECT 1');
@@ -25,13 +53,18 @@ export class AppService {
     } catch (err: any) {
       dbStatus = {
         status: 'offline',
-        error: err.message,
+        error: err instanceof Error ? err.message : 'Database check failed',
         provider: 'PostgreSQL',
       };
     }
 
     // 2. Redis / Upstash Check
-    let redisStatus: { status: 'online' | 'offline' | 'degraded' | 'not_configured'; latencyMs?: number; error?: string; host?: string };
+    let redisStatus: {
+      status: 'online' | 'offline' | 'degraded' | 'not_configured';
+      latencyMs?: number;
+      error?: string;
+      host?: string;
+    };
     if (process.env.REDIS_HOST) {
       const redisStart = Date.now();
       try {
@@ -48,11 +81,15 @@ export class AppService {
           lazyConnect: true,
         });
 
-        client.on('error', () => {}); // Prevent unhandled error event logging
+        client.on('error', () => {});
 
         await client.connect();
         const pong = await client.ping();
-        try { await client.quit(); } catch (_) { client.disconnect(); }
+        try {
+          await client.quit();
+        } catch {
+          client.disconnect();
+        }
 
         redisStatus = {
           status: pong === 'PONG' ? 'online' : 'degraded',
@@ -62,7 +99,7 @@ export class AppService {
       } catch (err: any) {
         redisStatus = {
           status: 'offline',
-          error: err.message,
+          error: err instanceof Error ? err.message : 'Redis check failed',
           host: process.env.REDIS_HOST,
         };
       }
@@ -70,8 +107,14 @@ export class AppService {
       redisStatus = { status: 'not_configured' };
     }
 
-    // 3. LiveKit Server Check
-    let livekitStatus: { status: 'online' | 'offline' | 'not_configured'; latencyMs?: number; error?: string; url?: string };
+    // 3. LiveKit Server Check (verify HTTP status too)
+    let livekitStatus: {
+      status: 'online' | 'degraded' | 'offline' | 'not_configured';
+      latencyMs?: number;
+      httpStatus?: number;
+      error?: string;
+      url?: string;
+    };
     if (process.env.LIVEKIT_URL) {
       const lkStart = Date.now();
       try {
@@ -80,18 +123,19 @@ export class AppService {
           .replace(/^ws:\/\//i, 'http://');
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3000);
-        await fetch(httpUrl, { signal: controller.signal });
+        const res = await fetch(httpUrl, { signal: controller.signal });
         clearTimeout(timeout);
 
         livekitStatus = {
-          status: 'online',
+          status: res.ok ? 'online' : 'degraded',
+          httpStatus: res.status,
           latencyMs: Date.now() - lkStart,
           url: process.env.LIVEKIT_URL,
         };
       } catch (err: any) {
         livekitStatus = {
           status: 'offline',
-          error: err.message,
+          error: err instanceof Error ? err.message : 'LiveKit check failed',
           url: process.env.LIVEKIT_URL,
         };
       }
@@ -100,7 +144,12 @@ export class AppService {
     }
 
     // 4. Storage (Google Cloud Storage) Check
-    let storageStatus: { status: 'online' | 'degraded' | 'not_configured'; provider?: string; bucket?: string; keyFileFound?: boolean };
+    let storageStatus: {
+      status: 'online' | 'degraded' | 'not_configured';
+      provider?: string;
+      bucket?: string;
+      keyFileFound?: boolean;
+    };
     if (process.env.GCP_BUCKET_NAME) {
       const keyFile = process.env.GCP_KEY_FILE || './gcp-key.json';
       const keyPath = path.isAbsolute(keyFile)
@@ -118,6 +167,26 @@ export class AppService {
       storageStatus = { status: 'not_configured' };
     }
 
+    // 5. Email (SMTP) Check
+    const smtpConfigured = this.emailService
+      ? this.emailService.isConfigured()
+      : Boolean(
+          process.env.SMTP_HOST &&
+            process.env.SMTP_PORT &&
+            process.env.SMTP_USER &&
+            process.env.SMTP_PASS,
+        );
+
+    // 6. Active Live Sessions metric
+    let activeLiveSessions = 0;
+    try {
+      activeLiveSessions = await this.dataSource
+        .getRepository(LiveSession)
+        .count({ where: { isActive: true } });
+    } catch {
+      activeLiveSessions = 0;
+    }
+
     const isHealthy = dbStatus.status === 'online';
 
     return {
@@ -130,9 +199,17 @@ export class AppService {
         redis: redisStatus,
         livekit: livekitStatus,
         storage: storageStatus,
+        email: {
+          status: smtpConfigured ? 'online' : 'not_configured',
+          provider: 'SMTP',
+        },
+      },
+      metrics: {
+        activeLiveSessions,
       },
       system: {
         memoryRssMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
+        memoryHeapUsedMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
         nodeVersion: process.version,
       },
     };

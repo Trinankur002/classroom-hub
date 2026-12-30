@@ -60,9 +60,8 @@ COPY --from=server-builder /app/server/dist ./dist
 # Copy compiled frontend SPA into /app/client (served automatically by NestJS)
 COPY --from=web-builder /app/web/dist ./client
 
-# Copy GCP key if present locally
+# Copy only the example GCP key template; mount real credentials at runtime (e.g. Render Secret Files)
 COPY server/example.gcp-key.json ./gcp-key.json.example
-COPY server/*gcp-key.json* ./
 
 EXPOSE 10000
 

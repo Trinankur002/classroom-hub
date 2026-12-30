@@ -61,7 +61,17 @@ export default function Classrooms() {
     return null;
   }
 
-  const userRole = user.role.toString().toLowerCase();
+  const userRole = (user.role || "").toString().toLowerCase();
+
+  const filteredClassrooms = classrooms.filter((classroom) => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      classroom.name?.toLowerCase().includes(q) ||
+      classroom.description?.toLowerCase().includes(q) ||
+      classroom.joinCode?.toLowerCase().includes(q)
+    );
+  });
 
   return (
 
@@ -94,16 +104,18 @@ export default function Classrooms() {
       </div>
 
       {/* Classrooms Grid */}
-      {!isloading && classrooms.length === 0 ? (
+      {!isloading && filteredClassrooms.length === 0 ? (
         <Card className="p-12 text-center">
           <div className="space-y-4">
             <BookOpen className="h-12 w-12 text-muted-foreground mx-auto" />
             <div>
               <h3 className="text-lg font-semibold text-foreground">No Classrooms Found</h3>
               <p className="text-muted-foreground">
-                {userRole === 'teacher'
-                  ? "Create your first classroom to get started."
-                  : "Join your first classroom to begin learning."
+                {searchTerm.trim()
+                  ? "No classrooms match your search query."
+                  : userRole === 'teacher'
+                    ? "Create your first classroom to get started."
+                    : "Join your first classroom to begin learning."
                 }
               </p>
             </div>
@@ -114,7 +126,7 @@ export default function Classrooms() {
             {isloading && (Array.from({ length: 6 }).map((_, i) => (
               <ClassroomCardSkeleton key={i} />
             )))}
-            {!isloading && classrooms.map((classroom) => (
+            {!isloading && filteredClassrooms.map((classroom) => (
               <ClassroomCard
                 key={classroom.id}
                 classroom={classroom}

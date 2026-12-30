@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Home,
   Users,
@@ -7,7 +7,8 @@ import {
   ChevronLeft,
   GraduationCap,
   ChevronRight,
-  TvMinimalPlay
+  TvMinimalPlay,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,12 +23,16 @@ interface SidebarProps {
 }
 
 export function Sidebar({ open, onOpenChange, user, userRole }: SidebarProps) {
-  let navigationItems = [];
+  let navigationItems: Array<{ name: string; href: string; icon: React.ComponentType<{ className?: string }> }> = [];
   const { logout } = useAuth();
+  const navigate = useNavigate();
 
-  // const userRole = user.role.toString().toLowerCase()
-
-  if (userRole === "student") {
+  if (userRole === "superadmin") {
+    navigationItems = [
+      { name: "Admin Console", href: "/admin", icon: ShieldCheck },
+      { name: "Settings", href: "/settings", icon: Settings },
+    ];
+  } else if (userRole === "student") {
     navigationItems = [
       { name: "Dashboard", href: "/dashboard", icon: Home },
       { name: "Classes", href: "/classrooms", icon: Users },
@@ -39,9 +44,12 @@ export function Sidebar({ open, onOpenChange, user, userRole }: SidebarProps) {
     navigationItems = [
       { name: "Dashboard", href: "/dashboard", icon: Home },
       { name: "Classes", href: "/classrooms", icon: Users },
-      // { name: "All Assignments", href: "/allassignments", icon: BookOpen },
       { name: "Live Class", href: "/live-class", icon: TvMinimalPlay },
-      // { name: "Chat", href: "/chat", icon: MessageCircle },
+      { name: "Settings", href: "/settings", icon: Settings },
+    ];
+  } else {
+    navigationItems = [
+      { name: "Dashboard", href: "/dashboard", icon: Home },
       { name: "Settings", href: "/settings", icon: Settings },
     ];
   }
@@ -119,15 +127,21 @@ export function Sidebar({ open, onOpenChange, user, userRole }: SidebarProps) {
               // 👉 Open State (Full Card)
               <div className="bg-muted rounded-lg p-3 animate-fade-in">
                 <div className="flex items-center space-x-3">
-                  <div className="h-10 w-10 rounded-full bg-gradient-primary flex items-center justify-center transition-all duration-200 group-hover:ring-2 group-hover:ring-primary group-hover:scale-105 animate-fade-in cursor-pointer group"
-                    onClick={() => {
-                      console.log("Profile clicked");
-                      //TODO: Profile click handle
-                    }}
+                  <div
+                    className="h-10 w-10 rounded-full bg-gradient-primary flex items-center justify-center overflow-hidden transition-all duration-200 group-hover:ring-2 group-hover:ring-primary cursor-pointer"
+                    onClick={() => navigate("/settings")}
                   >
-                    <span className="text-sm font-medium text-white ">
-                      {user.name?.charAt(0).toUpperCase()}
-                    </span>
+                    {user.avatarUrl ? (
+                      <img
+                        src={user.avatarUrl}
+                        alt={user.name}
+                        className="h-10 w-10 object-cover"
+                      />
+                    ) : (
+                      <span className="text-sm font-medium text-white">
+                        {user.name?.charAt(0).toUpperCase()}
+                      </span>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{user.name}</p>

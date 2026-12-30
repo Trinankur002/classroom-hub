@@ -65,8 +65,6 @@ class LivekitRoomService {
     room.on(RoomEvent.ConnectionStateChanged, () => this.notifyState());
     room.on(RoomEvent.LocalTrackPublished, () => this.notifyState());
     room.on(RoomEvent.LocalTrackUnpublished, () => this.notifyState());
-    room.on(RoomEvent.LocalTrackMuted, () => this.notifyState());
-    room.on(RoomEvent.LocalTrackUnmuted, () => this.notifyState());
     room.on(RoomEvent.TrackPublished, () => this.notifyState());
     room.on(RoomEvent.TrackUnpublished, () => this.notifyState());
     room.on(RoomEvent.TrackMuted, () => this.notifyState());
@@ -75,10 +73,12 @@ class LivekitRoomService {
     room.on(RoomEvent.TrackUnsubscribed, () => this.notifyState());
   }
 
-  subscribe(listener: RoomStateListener) {
+  subscribe(listener: RoomStateListener): () => void {
     this.listeners.add(listener);
     this.notifyState();
-    return () => this.listeners.delete(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   async connectToRoom(token: string, url: string) {

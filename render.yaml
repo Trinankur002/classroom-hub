@@ -11,11 +11,15 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: LIVEKIT_API_KEY
-        value: devkey
+        sync: false
       - key: LIVEKIT_SECRET
-        value: secret
+        sync: false
       - key: LIVEKIT_URL
-        value: wss://classroom-hub-livekit.onrender.com
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: ENABLE_SWAGGER
+        value: "false"
       - key: GCP_PROJECT_ID
         sync: false
       - key: GCP_BUCKET_NAME

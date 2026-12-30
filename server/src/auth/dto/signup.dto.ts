@@ -12,7 +12,7 @@ export class SignUpDto {
 
   @ApiProperty()
   @IsString()
-  @MinLength(6)
+  @MinLength(8)
   password: string;
 
   @ApiProperty({ required: false, enum: ['teacher', 'student', 'Teacher', 'Student'] })

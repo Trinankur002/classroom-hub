@@ -12,6 +12,13 @@ import { Role } from 'src/users/entities/role.enum';
 import { v4 as uuid } from 'uuid';
 import { getBucket } from 'src/fileServices/gcs.config';
 import { User } from 'src/users/entities/user.entity';
+import { assertValidEducationalFiles, sanitizeFilename } from 'src/fileServices/file-validation';
+
+const SAFE_MENTIONED_USER_SELECT = {
+  id: true,
+  name: true,
+  avatarUrl: true,
+} as const;
 
 @Injectable()
 export class ChatService {
@@ -79,6 +86,16 @@ export class ChatService {
     return this.messageRepo.findOne({
       where: { id: saved.id },
       relations: ['files', 'mentionedUser'],
+      select: {
+        id: true,
+        roomId: true,
+        senderId: true,
+        content: true,
+        mentionedUserId: true,
+        createdAt: true,
+        files: true,
+        mentionedUser: SAFE_MENTIONED_USER_SELECT,
+      },
     });
   }
 
@@ -89,6 +106,8 @@ export class ChatService {
     mentionedUserId?: string;
     files?: Express.Multer.File[];
   }) {
+    assertValidEducationalFiles(params.files);
+
     return this.messageRepo.manager.transaction(async (manager) => {
       if (params.mentionedUserId) {
         const mentionedParticipant = await manager.findOne(ChatParticipant, {
@@ -107,7 +126,8 @@ export class ChatService {
       if (params.files?.length) {
         await Promise.all(
           params.files.map(async (file) => {
-            const fileKey = `${uuid()}-${file.originalname}`;
+            const safeName = sanitizeFilename(file.originalname);
+            const fileKey = `${uuid()}-${safeName}`;
             const gcsBucket = getBucket();
             const blob = gcsBucket.file(fileKey);
 
@@ -122,7 +142,7 @@ export class ChatService {
             });
 
             const fileEntity = manager.create(FileEntity, {
-              name: file.originalname,
+              name: safeName,
               role: params.sender.role as Role,
               userId: params.sender.id,
               key: fileKey,
@@ -147,6 +167,15 @@ export class ChatService {
       return manager.findOne(Message, {
         where: { id: saved.id },
         relations: ['files', 'mentionedUser'],
+        select: {
+          id: true,
+          roomId: true,
+          senderId: true,
+          content: true,
+          mentionedUserId: true,
+          createdAt: true,
+          mentionedUser: SAFE_MENTIONED_USER_SELECT,
+        },
       });
     });
   }
@@ -163,12 +192,14 @@ export class ChatService {
   }
 
   async getUserRooms(userId: string) {
-
     const rooms = await this.participantRepo.find({
       where: { userId },
     });
     const roomIds = rooms.map((r) => r.roomId);
-    return this.roomRepo.findByIds(roomIds);
+    if (!roomIds.length) {
+      return [];
+    }
+    return this.roomRepo.findBy({ id: In(roomIds) });
   }
 
   async createClassroomChat(
@@ -397,6 +428,16 @@ export class ChatService {
         id: In(pageIds),
       },
       relations: ['files', 'mentionedUser'],
+      select: {
+        id: true,
+        roomId: true,
+        senderId: true,
+        content: true,
+        mentionedUserId: true,
+        createdAt: true,
+        files: true,
+        mentionedUser: SAFE_MENTIONED_USER_SELECT,
+      },
       order: {
         createdAt: 'DESC',
         id: 'DESC',

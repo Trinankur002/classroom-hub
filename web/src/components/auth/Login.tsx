@@ -1,22 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Eye, EyeOff } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff } from "lucide-react";
+import adminService from "@/services/adminService";
 
 export function Login() {
   const [formData, setFormData] = useState({
     email: "",
     password: "",
-    rememberMe: false,
   });
+  const [maintenanceBanner, setMaintenanceBanner] = useState<string | null>(null);
   const { login, isLoading } = useAuth();
   const { toast } = useToast();
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    adminService
+      .getPublicSettings()
+      .then((settings) => {
+        if (settings?.maintenanceMode) {
+          setMaintenanceBanner(
+            settings.maintenanceMessage ||
+              "Platform maintenance is in progress. Only Super Admins can sign in.",
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,7 +47,7 @@ export function Login() {
     await login({ email: formData.email, password: formData.password });
   };
 
-  const handleInputChange = (field: string, value: string | boolean) => {
+  const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -45,6 +59,13 @@ export function Login() {
           Sign in to your ClassHub account
         </p>
       </div>
+
+      {maintenanceBanner && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{maintenanceBanner}</span>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
@@ -78,20 +99,7 @@ export function Login() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="rememberMe"
-              checked={formData.rememberMe}
-              onCheckedChange={(checked) =>
-                handleInputChange("rememberMe", checked as boolean)
-              }
-            />
-            <Label htmlFor="rememberMe" className="text-sm font-medium">
-              Keep me signed in
-            </Label>
-          </div>
-
+        <div className="flex items-center justify-end">
           <Link
             to="/forgot-password"
             className="text-sm text-primary hover:underline transition-colors duration-200"

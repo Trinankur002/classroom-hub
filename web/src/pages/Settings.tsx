@@ -63,7 +63,7 @@ export default function Settings() {
 
   const { theme, toggleTheme } = useThemeStore();
   const { toast } = useToast();
-  const { logout } = useAuth();
+  const { logout, updateUser, refreshUser } = useAuth();
 
   // Tabs
   const TAB_VALUES = ["basics", "notifications", "privacy"] as const;
@@ -114,15 +114,13 @@ export default function Settings() {
 
   const fetchUser = async () => {
     try {
-      const userData = await AuthService.me();
-      localStorage.removeItem("user");
+      const userData = await refreshUser();
       if (userData) {
         setUser(userData);
-        localStorage.setItem("user", JSON.stringify(userData));
       }
-    } catch (error) {
+    } catch {
       toast({
-        title: "failed to fetch User",
+        title: "Failed to fetch user",
         description: "Something went wrong",
         variant: "destructive",
       });
@@ -140,15 +138,13 @@ export default function Settings() {
         typeof Notification !== "undefined" ? Notification.permission === "granted" : false;
       const normalizedPrefs = {
         ...prefs,
+        // Reflect local browser permission without overwriting the user's server-side preference for other devices
         push: browserPermissionGranted ? prefs.push : false,
       };
       setNotifications(normalizedPrefs);
       previousPushValueRef.current = normalizedPrefs.push;
       if (normalizedPrefs.push && browserPermissionGranted) {
         await enableBrowserPush();
-      }
-      if (!browserPermissionGranted && prefs.push) {
-        await notificationsApi.updatePreferences({ push: false });
       }
       setNotificationPreferencesLoaded(true);
     } catch (error) {
@@ -281,7 +277,11 @@ export default function Settings() {
       const file = new File([blob], `avatar_${user?.id ?? "me"}.png`, { type: "image/png" });
 
       await AuthService.changeAvater(file);
-      await fetchUser();
+      const refreshed = await refreshUser();
+      if (refreshed) {
+        setUser(refreshed);
+        updateUser(refreshed);
+      }
 
       setIsCropOpen(false);
       setSelectedImageDataUrl(null);
@@ -410,7 +410,10 @@ export default function Settings() {
         </TabsContent>
 
         <TabsContent value="privacy">
-          <Privacy onOpenChangePassword={() => setChangePwOpen(true)} />
+          <Privacy
+            onOpenChangePassword={() => setChangePwOpen(true)}
+            passwordChangedAt={user?.passwordChangedAt}
+          />
         </TabsContent>
       </Tabs>
 

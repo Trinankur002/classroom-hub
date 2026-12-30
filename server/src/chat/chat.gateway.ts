@@ -12,10 +12,14 @@ import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { WEBSOCKET_EVENTS } from 'src/common/websocket-events.enum';
+import { UsersService } from 'src/users/users.service';
+import { Role } from 'src/users/entities/role.enum';
+import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
 
 interface JwtPayload {
   sub: string;
   email: string;
+  tokenVersion?: number;
 }
 
 interface SendMessagePayload {
@@ -36,29 +40,49 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly chatService: ChatService,
     private readonly jwtService: JwtService,
+    private readonly usersService: UsersService,
   ) { }
 
   async handleConnection(socket: Socket) {
     try {
-      this.logger.log('Handle connection called');
       const rawToken = socket.handshake.auth?.token;
       const token = typeof rawToken === 'string' && rawToken.startsWith('Bearer ')
         ? rawToken.slice(7)
         : rawToken;
-      this.logger.log("TOKEN RECEIVED:");
-      this.logger.log(token);
-      const user = this.jwtService.verify<JwtPayload>(token);
 
-      this.logger.log("JWT PAYLOAD:");
-      console.log('User', user);
-      this.logger.log(user);
-      socket.data.user = user;
-      this.logger.log(`User connected: ${user.sub}`);
-    } catch (error) {
+      if (!token) {
+        this.logger.warn('Unauthorized chat socket connection: missing token');
+        socket.disconnect(true);
+        return;
+      }
 
-      this.logger.error(error);
-      this.logger.warn(`Unauthorized socket connection`);
-      socket.disconnect();
+      const payload = this.jwtService.verify<JwtPayload>(token);
+      if (!payload?.sub) {
+        this.logger.warn('Unauthorized chat socket connection: invalid payload');
+        socket.disconnect(true);
+        return;
+      }
+
+      const user = await this.usersService.findByIdWithInstitution(payload.sub);
+      const currentVersion = user?.tokenVersion ?? 0;
+      const tokenRevoked =
+        (typeof payload.tokenVersion === 'number' && payload.tokenVersion !== currentVersion) ||
+        (payload.tokenVersion === undefined && currentVersion > 0);
+      const institutionSuspended =
+        user?.role !== Role.SuperAdmin &&
+        user?.institution?.status === InstitutionStatus.SUSPENDED;
+
+      if (!user || user.isActive === false || tokenRevoked || institutionSuspended) {
+        this.logger.warn(`Rejected chat socket connection for userId=${payload.sub}`);
+        socket.disconnect(true);
+        return;
+      }
+
+      socket.data.user = payload;
+      this.logger.debug(`Chat socket connected for userId=${payload.sub}`);
+    } catch {
+      this.logger.warn('Unauthorized chat socket connection');
+      socket.disconnect(true);
     }
   }
 

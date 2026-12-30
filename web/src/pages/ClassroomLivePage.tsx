@@ -28,7 +28,8 @@ export default function ClassroomLivePage({
         replace
         state={{
           classroomId,
-          preJoin: preJoinState?.preJoin,
+          status: preJoinState?.status,
+          sessionId: preJoinState?.sessionId,
         }}
       />
     );

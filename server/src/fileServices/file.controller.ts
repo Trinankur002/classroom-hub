@@ -35,11 +35,7 @@ export class FileController {
     @Post("upload")
     @UseInterceptors(
         FileInterceptor("file", {
-            fileFilter: (req, file, cb) => {
-                // Allow all files (html, zip, json, txt, java, etc.)
-                cb(null, true);
-            },
-            limits: { fileSize: 100 * 1024 * 1024 }, // increase if needed
+            limits: { fileSize: 100 * 1024 * 1024 },
         }),
     )
     @ApiConsumes("multipart/form-data")
@@ -79,8 +75,8 @@ export class FileController {
     @ApiResponse({ status: 200, description: "Files deleted successfully" })
     @ApiResponse({ status: 403, description: "Forbidden" })
     @ApiResponse({ status: 404, description: "File not found" })
-    async deleteFiles(@Body('fileIds') fileIds: string[], @Request() req) {
-        await this.fileService.deleteFiles(fileIds, req.user);
+    async deleteFiles(@Body() body: FilesIds, @Request() req) {
+        await this.fileService.deleteFiles(body.fileIds, req.user);
         return { message: 'Files deleted successfully' };
     }    
 }

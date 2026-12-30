@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { Home, Users, Settings, BookOpen, TvMinimalPlay } from "lucide-react";
+import { Home, Users, Settings, BookOpen, TvMinimalPlay, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function BottomNav(
@@ -7,15 +7,19 @@ export function BottomNav(
 ) {
   const location = useLocation();
 
-  let bottomNavItems = [];
+  let bottomNavItems: Array<{ name: string; href: string; icon: React.ComponentType<{ className?: string }> }> = [];
 
-  if (userRole === "student") {
+  if (userRole === "superadmin") {
+    bottomNavItems = [
+      { name: "Admin", href: "/admin", icon: ShieldCheck },
+      { name: "Settings", href: "/settings", icon: Settings },
+    ];
+  } else if (userRole === "student") {
     bottomNavItems = [
       { name: "Dashboard", href: "/dashboard", icon: Home },
       { name: "Classes", href: "/classrooms", icon: Users },
       { name: "Live", href: "/live", icon: TvMinimalPlay },
       { name: "Materials", href: "/allmaterials", icon: BookOpen },
-      // { name: "Chat", href: "/chat", icon: MessageCircle },
       { name: "Settings", href: "/settings", icon: Settings },
     ];
   } else if (userRole === "teacher") {
@@ -23,8 +27,11 @@ export function BottomNav(
       { name: "Dashboard", href: "/dashboard", icon: Home },
       { name: "Classes", href: "/classrooms", icon: Users },
       { name: "Live", href: "/live-class", icon: TvMinimalPlay },
-      // { name: "All Assignments", href: "/allassignments", icon: BookOpen },
-      // { name: "Chat", href: "/chat", icon: MessageCircle },
+      { name: "Settings", href: "/settings", icon: Settings },
+    ];
+  } else {
+    bottomNavItems = [
+      { name: "Dashboard", href: "/dashboard", icon: Home },
       { name: "Settings", href: "/settings", icon: Settings },
     ];
   }
@@ -41,7 +48,7 @@ export function BottomNav(
               key={item.name}
               to={item.href}
               className={cn(
-                "flex flex-col items-center justify-center py-2 px-3 rounded-lg transition-all duration-200 ease-smooth min-w-0 flex-1",
+                "relative flex flex-col items-center justify-center py-2 px-3 rounded-lg transition-all duration-200 ease-smooth min-w-0 flex-1",
                 isActive
                   ? "text-primary"
                   : "text-muted-foreground"

@@ -17,27 +17,38 @@ export class AllExceptionsFilter implements ExceptionFilter {
         const response = ctx.getResponse<Response>();
         const request = ctx.getRequest<Request>();
 
-        const status =
-            exception instanceof HttpException
-                ? exception.getStatus()
-                : HttpStatus.INTERNAL_SERVER_ERROR;
+        const isHttpException = exception instanceof HttpException;
+        const status = isHttpException
+            ? exception.getStatus()
+            : HttpStatus.INTERNAL_SERVER_ERROR;
 
-        const message =
-            exception instanceof HttpException
-                ? exception.getResponse()
-                : (exception as any).toString();
+        const internalMessage = isHttpException
+            ? exception.getResponse()
+            : exception instanceof Error
+                ? exception.stack || exception.message
+                : String(exception ?? 'Unknown error');
 
-        const normalizedMessage =
-            typeof message === 'string' ? message : JSON.stringify(message);
+        const normalizedInternal =
+            typeof internalMessage === 'string'
+                ? internalMessage
+                : JSON.stringify(internalMessage);
 
         this.logger.error(
-            `Error ${status} on ${request.method} ${request.url}: ${normalizedMessage}`,
+            `Error ${status} on ${request.method} ${request.url}: ${normalizedInternal}`,
         );
 
-        response.status(status).json({
-            statusCode: status,
-            path: request.url,
-            error: message,
-        });
+        const publicError = isHttpException
+            ? exception.getResponse()
+            : 'Internal server error';
+
+        response.status(status).json(
+            typeof publicError === 'object' && publicError !== null
+                ? { ...publicError, path: request.url }
+                : {
+                    statusCode: status,
+                    path: request.url,
+                    message: publicError,
+                },
+        );
     }
 }

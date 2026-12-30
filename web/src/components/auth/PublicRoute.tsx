@@ -1,25 +1,22 @@
-// components/auth/PublicRoute.tsx
 import { Navigate, Outlet } from "react-router-dom";
-import { useAuth } from "@/hooks/AuthContext";
+import { getDefaultRouteForRole, useAuth } from "@/hooks/AuthContext";
 
 const PublicRoute = () => {
-    const { isAuthenticated, isVerifying } = useAuth();
+  const { isAuthenticated, isVerifying, user } = useAuth();
 
-    if (isVerifying) {
-        // Still verifying token → show loader
-        return (
-            <div className="flex items-center justify-center h-screen">
-                <span className="text-lg font-medium">Loading...</span>
-            </div>
-        );
-    }
+  if (isVerifying) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <span className="text-lg font-medium text-muted-foreground">Loading...</span>
+      </div>
+    );
+  }
 
-    if (isAuthenticated) {
-        // Already logged in → redirect to base route
-        return <Navigate to="/" replace />;
-    }
+  if (isAuthenticated && user) {
+    return <Navigate to={getDefaultRouteForRole(user.role)} replace />;
+  }
 
-    return <Outlet />;
+  return <Outlet />;
 };
 
 export default PublicRoute;

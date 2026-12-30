@@ -21,11 +21,11 @@ export class StudentClassroom {
   @Column({ type: 'uuid' })
   studentId: string;
 
-  @ManyToOne(() => Classroom)
+  @ManyToOne(() => Classroom, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'classroomId' })
   classroom: Classroom;
 
-  @ManyToOne(() => User)
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'studentId' })
   student: User;
 }

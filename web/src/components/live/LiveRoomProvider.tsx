@@ -63,7 +63,7 @@ export function LiveRoomProvider({ token, livekitUrl, preserveConnectionOnUnmoun
         setLocalParticipant(currentRoom.localParticipant);
       } catch {
         if (!mounted) return;
-        setConnectionState("disconnected");
+        setConnectionState(ConnectionState.Disconnected);
       }
     };
 

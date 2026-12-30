@@ -180,7 +180,9 @@ export function FullscreenControls({
       icon: <PhoneOff className="h-4 w-4" />,
       active: false,
       disabled: isSubmitting,
-      onClick: () => onLeave(),
+      onClick: async () => {
+        await onLeave();
+      },
     });
 
     return list;

@@ -1,16 +1,39 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "./use-toast";
 import { useNavigate } from "react-router-dom";
-import AuthService from '@/services/authservice';
+import AuthService from "@/services/authservice";
+import { IClassroomUser } from "@/types/user";
+
+export function getDefaultRouteForRole(role?: string): string {
+  const normalized = (role || "").toString().toLowerCase();
+  if (normalized === "superadmin") {
+    return "/admin";
+  }
+  return "/dashboard";
+}
+
+function extractApiError(error: unknown): string {
+  const err = error as {
+    response?: { data?: { message?: string | string[] } };
+    message?: string;
+  };
+  const msg = err?.response?.data?.message;
+  if (Array.isArray(msg)) return msg.join(", ");
+  if (typeof msg === "string" && msg.trim()) return msg;
+  return err?.message || "Something went wrong";
+}
 
 interface AuthContextType {
   isLoading: boolean;
   isVerifying: boolean;
   isAuthenticated: boolean;
-  user: any | null;
-  login: (data: any) => Promise<void>;
-  signup: (data: any) => Promise<void>;
-  loginWithToken: (token: string, userData?: any | null) => Promise<void>;
+  user: IClassroomUser | null;
+  login: (data: { email: string; password: string }) => Promise<void>;
+  signup: (data: { name: string; email: string; password: string; role: string }) => Promise<void>;
+  loginWithToken: (token: string, userData?: IClassroomUser | null) => Promise<void>;
+  updateUser: (userData: IClassroomUser | null) => void;
+  refreshUser: () => Promise<IClassroomUser | null>;
   logout: () => void;
 }
 
@@ -20,9 +43,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [isVerifying, setIsVerifying] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [user, setUser] = useState<any | null>(null);
+  const [user, setUser] = useState<IClassroomUser | null>(null);
   const { toast } = useToast();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const updateUser = useCallback((userData: IClassroomUser | null) => {
+    setUser(userData);
+    if (userData) {
+      localStorage.setItem("user", JSON.stringify(userData));
+    } else {
+      localStorage.removeItem("user");
+    }
+  }, []);
+
+  const refreshUser = useCallback(async (): Promise<IClassroomUser | null> => {
+    const userData = await AuthService.me();
+    updateUser(userData);
+    return userData;
+  }, [updateUser]);
 
   useEffect(() => {
     const verifyToken = async () => {
@@ -37,85 +76,83 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       try {
         const userData = await AuthService.me();
-        setUser(userData);
-        localStorage.setItem("user", JSON.stringify(userData));
+        updateUser(userData);
         setIsAuthenticated(true);
       } catch (error) {
         console.error("Token verification failed", error);
         localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        setUser(null);
+        updateUser(null);
         setIsAuthenticated(false);
       } finally {
         setIsVerifying(false);
       }
     };
 
-    verifyToken();
-  }, []);
+    void verifyToken();
+  }, [updateUser]);
 
-  const login = async (data: any) => {
+  const login = async (data: { email: string; password: string }) => {
     setIsLoading(true);
     try {
       const { access_token } = await AuthService.login(data.email, data.password);
       localStorage.setItem("token", access_token);
-      setIsAuthenticated(true);
 
       const userData = await AuthService.me();
-      setUser(userData);
-      localStorage.setItem("user", JSON.stringify(userData));
+      updateUser(userData);
+      setIsAuthenticated(true);
 
       toast({
         title: "Welcome back!",
         description: "Successfully signed in",
       });
-      navigate("/");
-    } catch (error: any) {
+      navigate(getDefaultRouteForRole(userData?.role));
+    } catch (error) {
+      localStorage.removeItem("token");
+      setIsAuthenticated(false);
       toast({
         variant: "destructive",
-        title: "Error",
-        description: error.message,
+        title: "Sign in failed",
+        description: extractApiError(error),
       });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const signup = async (data: any) => {
+  const signup = async (data: { name: string; email: string; password: string; role: string }) => {
     setIsLoading(true);
     try {
       const { access_token } = await AuthService.signup(data);
       localStorage.setItem("token", access_token);
-      setIsAuthenticated(true);
 
       const userData = await AuthService.me();
-      setUser(userData);
-      localStorage.setItem("user", JSON.stringify(userData));
+      updateUser(userData);
+      setIsAuthenticated(true);
 
       toast({
         title: "Welcome!",
         description: "Account created. You're now signed in.",
       });
-      navigate("/");
-    } catch (error: any) {
+      navigate(getDefaultRouteForRole(userData?.role));
+    } catch (error) {
+      localStorage.removeItem("token");
+      setIsAuthenticated(false);
       toast({
         variant: "destructive",
-        title: "Error",
-        description: error.message,
+        title: "Registration failed",
+        description: extractApiError(error),
       });
     } finally {
       setIsLoading(false);
     }
   };
 
-  const loginWithToken = async (token: string, userData?: any | null) => {
+  const loginWithToken = async (token: string, userData?: IClassroomUser | null) => {
     setIsLoading(true);
     try {
       localStorage.setItem("token", token);
-
       const resolvedUser = userData ?? (await AuthService.me());
-      setUser(resolvedUser);
-      localStorage.setItem("user", JSON.stringify(resolvedUser));
+      updateUser(resolvedUser);
       setIsAuthenticated(true);
     } finally {
       setIsLoading(false);
@@ -124,18 +161,31 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = () => {
     localStorage.removeItem("token");
+    updateUser(null);
+    queryClient.clear();
+    setIsAuthenticated(false);
     toast({
       title: "Goodbye!",
       description: "You've been signed out.",
     });
-    localStorage.removeItem("user");
-    setUser(null);
-    setIsAuthenticated(false);
     navigate("/login");
   };
 
   return (
-    <AuthContext.Provider value={{ login, signup, loginWithToken, logout, isLoading, isVerifying, isAuthenticated, user }}>
+    <AuthContext.Provider
+      value={{
+        login,
+        signup,
+        loginWithToken,
+        updateUser,
+        refreshUser,
+        logout,
+        isLoading,
+        isVerifying,
+        isAuthenticated,
+        user,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

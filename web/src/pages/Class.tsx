@@ -24,14 +24,15 @@ export default function Class() {
     const location = useLocation(); // Add this line
     const user = JSON.parse(localStorage.getItem("user") || "null");
 
-    const userRole = user.role.toString().toLowerCase();
+    const userRole = (user?.role || "").toString().toLowerCase();
     const { id } = useParams<{ id: string }>();
     const [isloading, setIsLoading] = useState(false);
     const [classroom, setClassroom] = useState<IClassroom>();
     const [refreshKey, setRefreshKey] = useState(0);
-
-    //
     const [selectedAnnouncement, setSelectedAnnouncement] = useState<IClassroomAnnouncement | null>(null);
+    const [activeTab, setActiveTab] = useState("updates");
+    const [isAnnouncementDialogOpen, setIsAnnouncementDialogOpen] = useState(false);
+    const [isScrolled, setIsScrolled] = useState(false);
 
     const loadClassroom = useCallback(async () => {
         setIsLoading(true);
@@ -98,14 +99,22 @@ export default function Class() {
         }
     }, [location.state, navigate]);
 
+    // Scroll detection logic (must remain above any early return per Rules of Hooks)
+    useEffect(() => {
+        const handleScroll = () => {
+            const scrollThreshold = 50;
+            setIsScrolled(window.scrollY > scrollThreshold);
+        };
+
+        window.addEventListener('scroll', handleScroll);
+        return () => window.removeEventListener('scroll', handleScroll);
+    }, []);
 
     if (!user) {
         return null;
     }
 
     const handleAnnouncementChange = () => setRefreshKey(k => k + 1);
-    const [activeTab, setActiveTab] = useState("updates");
-    const [isAnnouncementDialogOpen, setIsAnnouncementDialogOpen] = useState(false);
 
     const handleTabChange = (newTab: string) => {
         if (newTab) {
@@ -114,24 +123,6 @@ export default function Class() {
             setSelectedAnnouncement(null);
         }
     };
-    const [isScrolled, setIsScrolled] = useState(false);
-
-    // Scroll detection logic
-    useEffect(() => {
-        const handleScroll = () => {
-            const scrollThreshold = 50; // Pixels to scroll before it shrinks
-            if (window.scrollY > scrollThreshold) {
-                setIsScrolled(true);
-            } else {
-                setIsScrolled(false);
-            }
-        };
-
-        window.addEventListener('scroll', handleScroll);
-
-        // Cleanup the event listener on component unmount
-        return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
 
     return (
         <div>
@@ -153,7 +144,7 @@ export default function Class() {
                                     onClick={(e) => {
                                         e.preventDefault();
                                         setSelectedAnnouncement(null);
-                                        setActiveTab(activeTab);
+                                        setActiveTab("updates");
                                     }}
                                 >
                                     <a href="#">{classroom.name}</a>
@@ -227,7 +218,7 @@ export default function Class() {
                                 <SelectItem value="updates">All Updates</SelectItem>
                                 <SelectItem value="announcements">Stream</SelectItem>
                                 <SelectItem value="doubts">Doubts</SelectItem>
-                                <SelectItem value="chat">Chat</SelectItem>
+                                {userRole === 'student' && <SelectItem value="chat">Chat</SelectItem>}
                                 {userRole === 'teacher' && <SelectItem value="students">Students</SelectItem>}
                             </SelectContent>
                         </Select>

@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+    BadRequestException,
+    ForbiddenException,
+    Injectable,
+    Logger,
+    NotFoundException,
+} from "@nestjs/common";
 import { v4 as uuid } from "uuid";
 import { Express } from "express";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -6,6 +12,12 @@ import { In, Repository } from "typeorm";
 import { FileEntity } from "./file.entity";
 import { User } from "src/users/entities/user.entity";
 import { getBucket } from "./gcs.config";
+import { assertValidEducationalFile, sanitizeFilename } from "./file-validation";
+import { Classroom } from "src/classrooms/entities/classroom.entity";
+import { StudentClassroom } from "src/classrooms/entities/student-classroom.entity";
+import { ClassroomAnnouncement } from "src/classrooms/entities/classroom-announcement.entity";
+import { Assignment } from "src/assignments/assignment.entity";
+import { ChatParticipant } from "src/chat/entities/chat-participant.entity";
 
 @Injectable()
 export class FileService {
@@ -13,12 +25,24 @@ export class FileService {
 
     constructor(
         @InjectRepository(FileEntity)
-        private fileRepo: Repository<FileEntity>
+        private fileRepo: Repository<FileEntity>,
+        @InjectRepository(Classroom)
+        private classroomRepo: Repository<Classroom>,
+        @InjectRepository(StudentClassroom)
+        private studentClassroomRepo: Repository<StudentClassroom>,
+        @InjectRepository(ClassroomAnnouncement)
+        private announcementRepo: Repository<ClassroomAnnouncement>,
+        @InjectRepository(Assignment)
+        private assignmentRepo: Repository<Assignment>,
+        @InjectRepository(ChatParticipant)
+        private chatParticipantRepo: Repository<ChatParticipant>,
     ) { }
 
     async uploadFile(file: Express.Multer.File, user: User, metadata: Partial<FileEntity> = {}) {
+        assertValidEducationalFile(file);
 
-        const fileKey = `${uuid()}-${file.originalname}`;
+        const safeName = sanitizeFilename(file.originalname);
+        const fileKey = `${uuid()}-${safeName}`;
         const gcsBucket = getBucket();
         const blob = gcsBucket.file(fileKey);
 
@@ -28,15 +52,14 @@ export class FileService {
                 resumable: false,
             });
 
-            // 🔑 Generate signed URL (valid for 1 year)
+            // Signed URL valid for 1 year
             const [url] = await blob.getSignedUrl({
                 action: "read",
                 expires: Date.now() + 365 * 24 * 60 * 60 * 1000,
             });
 
-            // Save metadata in DB
             const saved = await this.fileRepo.save({
-                name: file.originalname,
+                name: safeName,
                 role: user.role,
                 userId: user.id,
                 url,
@@ -48,24 +71,120 @@ export class FileService {
 
             return saved;
         } catch (err) {
-            this.logger.error("❌ Upload failed", err.stack || err.message);
+            this.logger.error("Upload failed", err.stack || err.message);
             throw err;
         }
     }
 
+    private async canUserAccessClassroom(userId: string, classroomId: string): Promise<boolean> {
+        const classroom = await this.classroomRepo.findOne({
+            where: { id: classroomId },
+            select: ["id", "teacherId"],
+        });
+        if (!classroom) return false;
+        if (classroom.teacherId === userId) return true;
+
+        const membership = await this.studentClassroomRepo.findOne({
+            where: { classroomId, studentId: userId },
+            select: ["id"],
+        });
+        return Boolean(membership);
+    }
+
+    private async canUserReadFile(file: FileEntity, user: User): Promise<boolean> {
+        if (file.userId === user.id) return true;
+
+        // Assignment submissions: ONLY the student owner or the classroom's owning teacher
+        if (file.assignmentId) {
+            const assignment = await this.assignmentRepo.findOne({
+                where: { id: file.assignmentId },
+                relations: ["announcement", "announcement.classroom"],
+            });
+            if (!assignment) return false;
+            return (
+                assignment.studentId === user.id ||
+                assignment.announcement?.teacherId === user.id ||
+                assignment.announcement?.classroom?.teacherId === user.id
+            );
+        }
+
+        // Announcement attachments: teacher or enrolled student of that classroom
+        if (file.announcementId) {
+            const announcement = await this.announcementRepo.findOne({
+                where: { id: file.announcementId },
+                select: ["id", "classroomId", "teacherId"],
+            });
+            if (!announcement) return false;
+            if (announcement.teacherId === user.id) return true;
+            return this.canUserAccessClassroom(user.id, announcement.classroomId);
+        }
+
+        // Direct classroom-linked files
+        if (file.classroomId) {
+            return this.canUserAccessClassroom(user.id, file.classroomId);
+        }
+
+        // Doubt attachments: ONLY the student who asked or the classroom's teacher
+        if (file.doubt) {
+            if (file.doubt.studentId === user.id) return true;
+            if (file.doubt.classroomId) {
+                const classroom = await this.classroomRepo.findOne({
+                    where: { id: file.doubt.classroomId },
+                    select: ["id", "teacherId"],
+                });
+                return classroom?.teacherId === user.id;
+            }
+            return false;
+        }
+
+        // Chat message attachments: ONLY participants of that chat room
+        if (file.message?.roomId) {
+            const participant = await this.chatParticipantRepo.findOne({
+                where: { roomId: file.message.roomId, userId: user.id },
+                select: ["id"],
+            });
+            return Boolean(participant);
+        }
+
+        return false;
+    }
+
+    private async canUserDeleteFile(file: FileEntity, user: User): Promise<boolean> {
+        if (file.userId === user.id) return true;
+
+        if (file.announcementId) {
+            const announcement = await this.announcementRepo.findOne({
+                where: { id: file.announcementId },
+                select: ["id", "teacherId"],
+            });
+            if (announcement && announcement.teacherId === user.id) return true;
+        }
+
+        if (file.classroomId) {
+            const classroom = await this.classroomRepo.findOne({
+                where: { id: file.classroomId },
+                select: ["id", "teacherId"],
+            });
+            if (classroom && classroom.teacherId === user.id) return true;
+        }
+
+        return false;
+    }
+
     async getFile(fileId: string, user: User) {
-        // Find metadata from DB
-        const file = await this.fileRepo.findOne({ where: { id: fileId } });
+        const file = await this.fileRepo.findOne({
+            where: { id: fileId },
+            relations: ["doubt", "message"],
+        });
         if (!file) {
             throw new NotFoundException("File not found");
         }
 
-        // Optional: enforce access rules (example: Teachers can see all, students only their own)
-        if (user.role !== "Teacher" && file.userId !== user.id) {
+        const allowed = await this.canUserReadFile(file, user);
+        if (!allowed) {
             throw new ForbiddenException("You do not have access to this file");
         }
 
-        // Generate signed URL
         const gcsBucket = getBucket();
         const blob = gcsBucket.file(file.key);
         const [url] = await blob.getSignedUrl({
@@ -73,26 +192,31 @@ export class FileService {
             expires: Date.now() + 24 * 60 * 60 * 1000, // valid for 1 day
         });
 
-        this.logger.debug(`🔗 Signed URL generated for fileId=${fileId}`);
+        this.logger.debug(`Signed URL generated for fileId=${fileId}`);
 
         return {
-            ...file,
+            id: file.id,
+            name: file.name,
+            description: file.description,
+            role: file.role,
+            classroomId: file.classroomId,
+            announcementId: file.announcementId,
+            assignmentId: file.assignmentId,
+            userId: file.userId,
+            key: file.key,
+            url: file.url,
+            size: file.size,
+            mimetype: file.mimetype,
+            createdAt: file.createdAt,
+            updatedAt: file.updatedAt,
             signedUrl: url,
         };
     }
-    
-    /**
-     * Retrieves file metadata without generating a signed URL.
-     * Useful for internal service logic.
-     */
+
     async getFileMetadata(fileId: string): Promise<FileEntity | null> {
         return this.fileRepo.findOne({ where: { id: fileId } });
     }
 
-    /**
-     * Saves or updates file metadata.
-     * Useful for internal service logic, e.g., linking to an announcement.
-     */
     async saveFileMetadata(file: FileEntity): Promise<FileEntity> {
         return this.fileRepo.save(file);
     }
@@ -111,12 +235,6 @@ export class FileService {
         return this.fileRepo.save(files);
     }
 
-    /**
-     * Deletes files from the database and Google Cloud Storage.
-     * It checks for user permissions before deletion.
-     * * @param fileIds - An array of file IDs to delete.
-     * @param user - The user requesting the deletion.
-     */
     async deleteFiles(fileIds: string[], user: User): Promise<void> {
         if (!fileIds || fileIds.length === 0) {
             throw new BadRequestException("File IDs array cannot be empty.");
@@ -129,38 +247,34 @@ export class FileService {
             this.logger.warn(`Attempted to delete non-existent files: ${notFoundIds.join(', ')}`);
         }
 
-        const gcsBucket = getBucket();
-        const userRole = user.role;
-        const currentUserId = user.id;
-
-        // First, perform a batch permission check. If any file fails, throw an error.
+        // Batch authorization check before deleting anything
         for (const file of filesToDelete) {
-            if (userRole !== 'Teacher' && file.userId !== currentUserId) {
+            const canDelete = await this.canUserDeleteFile(file, user);
+            if (!canDelete) {
                 throw new ForbiddenException(`You do not have permission to delete file with ID: ${file.id}`);
             }
         }
 
+        const gcsBucket = getBucket();
+
         const deletionPromises = filesToDelete.map(async (file) => {
             try {
                 const blob = gcsBucket.file(file.key);
-                await blob.delete();
-                this.logger.debug(`✅ Successfully deleted file from GCS: ${file.key}`);
-
+                await blob.delete({ ignoreNotFound: true });
                 await this.fileRepo.delete(file.id);
-                this.logger.debug(`✅ Successfully deleted file metadata from DB: ${file.id}`);
+                this.logger.debug(`Deleted file ${file.id}`);
             } catch (err) {
-                this.logger.error(`❌ Failed to delete file ${file.id} from GCS or DB.`, err.stack || err.message);
+                this.logger.error(`Failed to delete file ${file.id} from GCS or DB.`, err.stack || err.message);
                 throw err;
             }
         });
 
         try {
             await Promise.all(deletionPromises);
-            this.logger.log(`✅ Successfully deleted a batch of ${filesToDelete.length} files.`);
+            this.logger.log(`Deleted batch of ${filesToDelete.length} files.`);
         } catch (err) {
-            this.logger.error("❌ A batch deletion failed. Some files may not have been deleted.", err.stack || err.message);
+            this.logger.error("A batch deletion failed. Some files may not have been deleted.", err.stack || err.message);
             throw new Error("Failed to delete all files due to an internal error.");
         }
-        // this.logger.log(`files : ${fileIds}`)
     }
 }

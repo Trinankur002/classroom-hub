@@ -10,6 +10,7 @@ import {
   UploadedFiles,
   UseInterceptors,
   Res,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
@@ -17,6 +18,7 @@ import { ChatService } from './chat.service';
 import { CreateRoomDto } from './dto/create-room.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { ChatGateway } from './chat.gateway';
+import { ChatRoomType } from './chat.types';
 
 @Controller('chat')
 @UseGuards(JwtAuthGuard)
@@ -28,17 +30,24 @@ export class ChatController {
   ) { }
 
   @Post('room')
-  createRoom(@Body() dto: CreateRoomDto) {
+  createRoom(@Body() dto: CreateRoomDto, @Request() req: any) {
+    if (dto.type === ChatRoomType.CLASSROOM) {
+      throw new ForbiddenException('Classroom chat rooms are created automatically with classrooms.');
+    }
+    if (!dto.participantIds.includes(req.user.id)) {
+      throw new ForbiddenException('You must be a participant of the chat room you create.');
+    }
     return this.chatService.createRoom(dto);
   }
 
   @Get('messages/:roomId')
-  getMessages(
+  async getMessages(
     @Request() req: any,
     @Param('roomId') roomId: string,
     @Query('page') page = 1,
   ) {
-    return this.chatService.getMessages(roomId, page);
+    await this.chatService.assertUserIsChatParticipant(req.user.id, roomId);
+    return this.chatService.getMessages(roomId, Math.max(Number(page) || 1, 1));
   }
 
   @Get('messages/:roomId/history')
@@ -94,7 +103,10 @@ export class ChatController {
   }
 
   @Get('rooms/:userId')
-  getUserRooms(@Param('userId') userId: string) {
+  getUserRooms(@Param('userId') userId: string, @Request() req: any) {
+    if (req.user.id !== userId) {
+      throw new ForbiddenException('You can only view your own chat rooms.');
+    }
     return this.chatService.getUserRooms(userId);
   }
 

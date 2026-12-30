@@ -1,12 +1,12 @@
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
-  private readonly transporter: nodemailer.Transporter;
-  private readonly senderEmail: string;
+  private readonly transporter: nodemailer.Transporter | null;
+  private readonly senderEmail: string | null;
   private readonly appName: string;
   private readonly senderName: string;
 
@@ -17,13 +17,19 @@ export class EmailService {
     const pass = this.configService.get<string>('SMTP_PASS');
     const port = Number(portRaw);
 
+    this.appName = this.configService.get<string>('APP_NAME')?.trim() || 'ClassHub';
+    this.senderName = `${this.appName} Support`;
+
     if (!host || !portRaw || Number.isNaN(port) || !user || !pass) {
-      throw new InternalServerErrorException('SMTP configuration is incomplete');
+      this.logger.warn(
+        'SMTP configuration is incomplete. Transactional email delivery is disabled until SMTP_* variables are set.',
+      );
+      this.transporter = null;
+      this.senderEmail = null;
+      return;
     }
 
     this.senderEmail = user;
-    this.appName = this.configService.get<string>('APP_NAME')?.trim() || 'ClassHub';
-    this.senderName = `${this.appName} Support`;
 
     this.transporter = nodemailer.createTransport({
       host,
@@ -36,7 +42,15 @@ export class EmailService {
     });
   }
 
+  isConfigured(): boolean {
+    return this.transporter !== null && Boolean(this.senderEmail);
+  }
+
   async sendOtpEmail(email: string, otp: string): Promise<void> {
+    if (!this.transporter || !this.senderEmail) {
+      throw new ServiceUnavailableException('Email service is not configured.');
+    }
+
     const emailContent = this.buildPasswordResetOtpEmail(otp);
 
     await this.transporter.sendMail({

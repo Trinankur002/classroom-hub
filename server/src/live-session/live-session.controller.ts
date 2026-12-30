@@ -74,7 +74,8 @@ export class LiveSessionController {
   }
 
   @Get(':classroomId/active')
-  async getActiveSession(@Param('classroomId', new ParseUUIDPipe()) classroomId: string) {
+  async getActiveSession(@Request() req, @Param('classroomId', new ParseUUIDPipe()) classroomId: string) {
+    await this.liveService.assertUserBelongsToClassroom(req.user.id, classroomId);
     const session = await this.liveService.getActiveSession(classroomId);
     if (!session) {
       return null;

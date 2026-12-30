@@ -11,6 +11,7 @@ import { Classroom } from 'src/classrooms/entities/classroom.entity';
 import { StudentClassroom } from 'src/classrooms/entities/student-classroom.entity';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { UsersModule } from 'src/users/users.module';
 
 
 @Module({
@@ -22,6 +23,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
             Classroom,
             StudentClassroom,
         ]),
+        UsersModule,
         JwtModule.registerAsync({
             imports: [ConfigModule],
             inject: [ConfigService],

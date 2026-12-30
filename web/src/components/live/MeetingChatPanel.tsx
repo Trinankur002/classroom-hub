@@ -70,7 +70,7 @@ export function MeetingChatPanel({ sessionId }: MeetingChatPanelProps) {
   useEffect(() => {
     const onLiveMessage = (payload: Record<string, unknown>) => {
       if (String(payload?.liveSessionId || "") !== sessionId) return;
-      appendMessage(payload as LiveSessionMessage);
+      appendMessage(payload as unknown as LiveSessionMessage);
     };
 
     liveSessionSocketService.on(WEBSOCKET_EVENTS.LIVE_CHAT_MESSAGE, onLiveMessage);

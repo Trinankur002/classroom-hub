@@ -3,7 +3,10 @@ import {
   UnauthorizedException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
   Logger,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
@@ -21,10 +24,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { PasswordResetOtp } from './entities/password-reset-otp.entity';
 import { Repository, MoreThan } from 'typeorm';
 import { EmailService } from 'src/email/email.service';
+import { PlatformSettingsService } from 'src/platform/platform-settings.service';
+import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private readonly maxOtpAttempts = 5;
 
   constructor(
     private usersService: UsersService,
@@ -32,12 +38,37 @@ export class AuthService {
     private emailService: EmailService,
     @InjectRepository(PasswordResetOtp)
     private passwordResetOtpRepository: Repository<PasswordResetOtp>,
+    @Optional()
+    private platformSettingsService?: PlatformSettingsService,
   ) {}
 
-  async signUp(signUpDto: SignUpDto): Promise<{ access_token: string }> {
-    const { name, email, password, role: rawRole } = signUpDto;
+  private buildTokenPayload(user: User) {
+    return {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.tokenVersion ?? 0,
+      institutionId: user.institutionId ?? null,
+    };
+  }
 
-    const existingUser = await this.usersService.findByEmail(email);
+  async signUp(signUpDto: SignUpDto): Promise<{ access_token: string }> {
+    if (this.platformSettingsService) {
+      const publicSettings = await this.platformSettingsService.getPublic();
+      if (publicSettings.maintenanceMode) {
+        throw new ServiceUnavailableException(
+          publicSettings.maintenanceMessage || 'Platform is currently under maintenance.',
+        );
+      }
+      if (!publicSettings.allowPublicRegistration) {
+        throw new ForbiddenException('Public registration is currently disabled.');
+      }
+    }
+
+    const { name, password, role: rawRole } = signUpDto;
+    const normalizedEmail = signUpDto.email.trim().toLowerCase();
+
+    const existingUser = await this.usersService.findByEmail(normalizedEmail);
     if (existingUser) {
       throw new ConflictException('Email already exists');
     }
@@ -57,36 +88,66 @@ export class AuthService {
       throw new BadRequestException('Invalid role. Allowed values: teacher, student');
     }
 
-    const userCount = await this.usersService.count();
+    if (requestedRole === Role.Teacher && this.platformSettingsService) {
+      const publicSettings = await this.platformSettingsService.getPublic();
+      if (!publicSettings.allowTeacherRegistration) {
+        throw new ForbiddenException('Teacher self-registration is currently disabled.');
+      }
+    }
 
-    // First user in the system remains SystemUser
-    const finalRole =
-      userCount === 0 ? Role.SystemUser : requestedRole ?? Role.Student;
+    // Never auto-elevate the first user; privileged roles are provisioned explicitly.
+    const finalRole = requestedRole ?? Role.Student;
 
     const user = await this.usersService.create({
-      name,
-      email,
+      name: name.trim(),
+      email: normalizedEmail,
       password,
       role: finalRole,
     });
 
-    const payload = { sub: user.id, email: user.email, role: user.role };
     return {
-      access_token: this.jwtService.sign(payload),
+      access_token: this.jwtService.sign(this.buildTokenPayload(user)),
     };
   }
 
   async login(loginDto: LoginDto): Promise<{ access_token: string }> {
-    const { email, password } = loginDto;
-    const user = await this.usersService.findByEmail(email);
+    const normalizedEmail = loginDto.email.trim().toLowerCase();
+    const { password } = loginDto;
+    const user = this.usersService.findByEmailWithInstitution
+      ? await this.usersService.findByEmailWithInstitution(normalizedEmail)
+      : await this.usersService.findByEmail(normalizedEmail);
 
     if (!user || !(await bcrypt.compare(password, user.password))) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const payload = { sub: user.id, email: user.email, role: user.role };
+    if (user.isActive === false) {
+      throw new ForbiddenException('Your account has been deactivated. Contact an administrator.');
+    }
+
+    if (
+      user.role !== Role.SuperAdmin &&
+      user.institution &&
+      user.institution.status === InstitutionStatus.SUSPENDED
+    ) {
+      throw new ForbiddenException('Your institution is currently suspended.');
+    }
+
+    if (user.role !== Role.SuperAdmin && this.platformSettingsService) {
+      const publicSettings = await this.platformSettingsService.getPublic();
+      if (publicSettings.maintenanceMode) {
+        throw new ServiceUnavailableException(
+          publicSettings.maintenanceMessage || 'Platform is currently under maintenance.',
+        );
+      }
+    }
+
+    if (this.usersService.recordLastLogin) {
+      await this.usersService.recordLastLogin(user.id);
+    }
+
     return {
-      access_token: this.jwtService.sign(payload),
+      access_token: this.jwtService.sign(this.buildTokenPayload(user)),
     };
   }
 
@@ -104,9 +165,8 @@ export class AuthService {
 
   async changePassword(user: User, data: ChangePasswordDto) {
     const updatedUser = await this.usersService.changePassword(user, data);
-    const payload = { sub: updatedUser.id, email: updatedUser.email };
     return {
-      access_token: this.jwtService.sign(payload),
+      access_token: this.jwtService.sign(this.buildTokenPayload(updatedUser)),
     };
   }
 
@@ -184,14 +244,16 @@ export class AuthService {
 
     await this.validatePasswordResetOtp(user.id, resetPasswordDto.otp);
 
-    await this.usersService.setPasswordById(user.id, resetPasswordDto.newPassword);
+    const updatedUser = await this.usersService.setPasswordById(
+      user.id,
+      resetPasswordDto.newPassword,
+    );
     await this.passwordResetOtpRepository.update({ userId: user.id }, { used: true });
 
     this.logger.log(`Password reset completed for userId=${user.id}`);
 
-    const payload = { sub: user.id, email: user.email, role: user.role };
     return {
-      access_token: this.jwtService.sign(payload),
+      access_token: this.jwtService.sign(this.buildTokenPayload(updatedUser)),
     };
   }
 
@@ -227,9 +289,31 @@ export class AuthService {
       throw new BadRequestException('Invalid OTP or expired OTP');
     }
 
+    if ((otpRecord.attempts ?? 0) >= this.maxOtpAttempts) {
+      await this.passwordResetOtpRepository.update({ id: otpRecord.id }, { used: true });
+      throw new BadRequestException('Too many invalid OTP attempts. Please request a new OTP.');
+    }
+
     const isOtpValid = await bcrypt.compare(otp, otpRecord.otpHash);
 
     if (!isOtpValid) {
+      // Atomic increment in PostgreSQL to avoid TOCTOU races across concurrent requests / instances
+      const result = await this.passwordResetOtpRepository.query(
+        `UPDATE password_reset_otps
+         SET attempts = attempts + 1,
+             used = CASE WHEN attempts + 1 >= $2 THEN true ELSE used END
+         WHERE id = $1 AND used = false
+         RETURNING attempts, used`,
+        [otpRecord.id, this.maxOtpAttempts],
+      );
+
+      const updatedRow = Array.isArray(result) ? result[0]?.[0] ?? result[0] : undefined;
+      const nextAttempts = Number(updatedRow?.attempts ?? (otpRecord.attempts ?? 0) + 1);
+
+      if (nextAttempts >= this.maxOtpAttempts) {
+        throw new BadRequestException('Too many invalid OTP attempts. Please request a new OTP.');
+      }
+
       throw new BadRequestException('Invalid OTP or expired OTP');
     }
 

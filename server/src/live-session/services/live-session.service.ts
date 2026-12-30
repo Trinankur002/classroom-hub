@@ -61,6 +61,26 @@ export class LiveSessionService {
     });
   }
 
+  async assertUserBelongsToClassroom(userId: string, classroomId: string): Promise<void> {
+    const classroom = await this.classroomRepo.findOne({
+      where: { id: classroomId },
+      select: ['id', 'teacherId'],
+    });
+    if (!classroom) {
+      throw new NotFoundException('Classroom not found');
+    }
+    if (classroom.teacherId === userId) {
+      return;
+    }
+    const membership = await this.studentClassroomRepo.findOne({
+      where: { classroomId, studentId: userId },
+      select: ['id'],
+    });
+    if (!membership) {
+      throw new ForbiddenException('You are not authorized to access this classroom live session.');
+    }
+  }
+
   private async assertTeacherOwnsClassroom(classroomId: string, teacherId: string) {
     const classroom = await this.classroomRepo.findOne({
       where: { id: classroomId },
@@ -214,6 +234,8 @@ export class LiveSessionService {
     if (!session.isActive) {
       throw new ForbiddenException('Session is not active');
     }
+
+    await this.assertUserBelongsToClassroom(userId, session.classroomId);
 
     const existing = await this.getParticipant(liveSessionId, userId);
     if (existing) {
