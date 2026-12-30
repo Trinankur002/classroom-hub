@@ -171,6 +171,8 @@ classroom-hub/
    | `VITE_LIVEKIT_WS_URL` | `web/.env` | Live | LiveKit WebSocket endpoint |
 
    > Never commit `.env` files or real `gcp-key.json` credentials.
+   >
+   > New to Google Cloud Storage or LiveKit? Follow the step-by-step beginner guide in [docs/EXTERNAL_SERVICES_SETUP.md](docs/EXTERNAL_SERVICES_SETUP.md) to get `gcp-key.json` and LiveKit keys.
 
 ---
 
@@ -218,6 +220,7 @@ Classroom Hub supports single-container full-stack deployment via [Dockerfile](D
 
 - **API Reference:** [docs/API.md](docs/API.md)
 - **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **External Services (Beginner Guide — GCS & LiveKit):** [docs/EXTERNAL_SERVICES_SETUP.md](docs/EXTERNAL_SERVICES_SETUP.md)
 - **Migrations Guide:** [docs/DATABASE_MIGRATIONS.md](docs/DATABASE_MIGRATIONS.md)
 - **Deployment Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - **Security Policy:** [SECURITY.md](SECURITY.md)

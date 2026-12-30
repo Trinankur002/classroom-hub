@@ -26,6 +26,8 @@ Configure a periodic `GET` request (e.g., every 10 minutes on `cron-job.org`) to
 
 See `server/livekit/Dockerfile` and `server/livekit/livekit.yaml` for local LiveKit development. For production, deploy LiveKit separately with strong generated API keys.
 
+For a step-by-step beginner guide covering both **Google Cloud Storage (`gcp-key.json`)** and **LiveKit (Cloud or local Docker)**, see [docs/EXTERNAL_SERVICES_SETUP.md](EXTERNAL_SERVICES_SETUP.md).
+
 ## Development Troubleshooting
 
 - **Backend exits immediately with `DATABASE_URL is missing or empty`:** Run `npm run setup:env` and configure `server/.env`.
