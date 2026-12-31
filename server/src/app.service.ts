@@ -71,7 +71,7 @@ export class AppService {
       error?: string;
       host?: string;
     };
-    if (process.env.REDIS_HOST) {
+    if (process.env.REDIS_ENABLED?.trim().toLowerCase() !== 'false' && process.env.REDIS_HOST) {
       const redisStart = Date.now();
       try {
         const Redis = require('ioredis');

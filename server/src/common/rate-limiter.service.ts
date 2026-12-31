@@ -27,15 +27,26 @@ export class RateLimiterService implements OnModuleDestroy {
   private lastPruneAt = Date.now();
   private redisClient: RedisLikeClient | null = null;
   private redisInitAttempted = false;
+  private redisDisabled = false;
+  private redisErrorLogged = false;
 
   private getRedisClient(): RedisLikeClient | null {
+    if (this.redisDisabled) {
+      return null;
+    }
     if (this.redisInitAttempted) {
       return this.redisClient;
     }
     this.redisInitAttempted = true;
 
+    if (process.env.REDIS_ENABLED?.trim().toLowerCase() === 'false') {
+      this.redisDisabled = true;
+      return null;
+    }
+
     const host = process.env.REDIS_HOST?.trim();
     if (!host) {
+      this.redisDisabled = true;
       return null;
     }
 
@@ -51,15 +62,37 @@ export class RateLimiterService implements OnModuleDestroy {
         connectTimeout: 2000,
         maxRetriesPerRequest: 1,
         enableOfflineQueue: false,
+        retryStrategy: (times: number) => {
+          if (times > 2) {
+            return null;
+          }
+          return Math.min(times * 500, 1500);
+        },
       });
       client.on('error', (err: unknown) => {
-        this.logger.warn(
-          `RateLimiter Redis error (falling back to memory): ${err instanceof Error ? err.message : String(err)}`,
-        );
+        const message = err instanceof Error ? err.message : String(err);
+        if (!this.redisErrorLogged) {
+          this.redisErrorLogged = true;
+          this.logger.warn(
+            `RateLimiter Redis unavailable (falling back to in-memory limiter): ${message}`,
+          );
+        }
+        if (message.includes('ENOTFOUND') || message.includes('EAI_AGAIN')) {
+          this.redisDisabled = true;
+          this.redisClient = null;
+          client.disconnect();
+        }
+      });
+      client.on('end', () => {
+        if (!this.redisDisabled && this.redisClient === client) {
+          this.redisDisabled = true;
+          this.redisClient = null;
+        }
       });
       this.redisClient = client;
       return client;
     } catch (err) {
+      this.redisDisabled = true;
       this.logger.warn(
         `Failed initializing Redis rate limiter (using in-memory fallback): ${err instanceof Error ? err.message : String(err)}`,
       );
