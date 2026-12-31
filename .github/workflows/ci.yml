@@ -85,12 +85,7 @@ jobs:
 
       - name: Run migrations on fresh PostgreSQL 16 database
         env:
-          DB_HOST: localhost
-          DB_PORT: "5432"
-          DB_USERNAME: ci_user
-          DB_PASSWORD: ci_password
-          DB_NAME: classroom_hub_ci
-          DB_SSL: "false"
+          DATABASE_URL: postgres://ci_user:ci_password@localhost:5432/classroom_hub_ci
         run: npm run migration:run
 
       - name: Verify immutability triggers and unique constraints
