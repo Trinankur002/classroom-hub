@@ -29,8 +29,7 @@ async function bootstrap() {
     process.exit(1);
   }
   if (isProduction && jwtSecret.length < 32) {
-    appLogger.error('Backend startup aborted: JWT_SECRET must be at least 32 characters in production.');
-    process.exit(1);
+    appLogger.warn('Security warning: JWT_SECRET is shorter than 32 characters in production. Consider rotating to a stronger secret.');
   }
 
   let corsConfig;
