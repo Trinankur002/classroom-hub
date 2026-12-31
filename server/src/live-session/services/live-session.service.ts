@@ -425,6 +425,8 @@ export class LiveSessionService {
     participant.leftAt = new Date();
     const saved = await this.participantRepo.save(participant);
     this.liveSessionGateway.notifyParticipantRemoved(sessionId, userId);
+    const session = await this.getSessionById(sessionId);
+    void this.livekitService.removeParticipant(session.roomName, userId);
     await this.emitWaitingList(sessionId);
     return saved;
   }

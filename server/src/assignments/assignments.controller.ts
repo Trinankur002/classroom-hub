@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Request,
@@ -27,6 +28,7 @@ export class AssignmentsController {
   constructor(private readonly assignmentsService: AssignmentService) { }
 
   @Post(':announcementid/submit')
+  @Roles(Role.Student)
   @ApiParam({ name: 'announcementid' })
   @UseInterceptors(FilesInterceptor("files", 10, {
     limits: { fileSize: 100 * 1024 * 1024 },
@@ -44,7 +46,7 @@ export class AssignmentsController {
     },
   })
   submitAssignment(
-    @Param('announcementid') announcementid: string,
+    @Param('announcementid', new ParseUUIDPipe()) announcementid: string,
     @UploadedFiles() files: Express.Multer.File[],
     @Request() req,
   ) {
@@ -52,8 +54,9 @@ export class AssignmentsController {
   }
 
   @Get('allsubmited/:announcementid')
+  @Roles(Role.Teacher, Role.Student)
   @ApiParam({ name: 'announcementid' })
-  getAllSubmitedAssignments(@Request() req, @Param('announcementid') announcementid: string) {
+  getAllSubmitedAssignments(@Request() req, @Param('announcementid', new ParseUUIDPipe()) announcementid: string) {
     if (req.user.role !== Role.Student) {
       return this.assignmentsService.getAllSubmitedAssignmentsForAnnouncement(announcementid, (req as any).user);
     }
@@ -63,36 +66,42 @@ export class AssignmentsController {
   }
 
   @Get('pending/student/:classroomid')
+  @Roles(Role.Student)
   @ApiParam({ name: 'classroomid' })
-  getPendingForClassroomForStudent(@Request() req, @Param('classroomid') classroomid: string) {
+  getPendingForClassroomForStudent(@Request() req, @Param('classroomid', new ParseUUIDPipe()) classroomid: string) {
     return this.assignmentsService.getPendingForClassroomForStudent(classroomid, (req as any).user);
   }
 
   @Get('submitted/student/:classroomid')
+  @Roles(Role.Student)
   @ApiParam({ name: 'classroomid' })
-  getSubmittedForClassroomForStudent(@Request() req, @Param('classroomid') classroomid: string) {
+  getSubmittedForClassroomForStudent(@Request() req, @Param('classroomid', new ParseUUIDPipe()) classroomid: string) {
     return this.assignmentsService.getSubmittedForClassroomForStudent(classroomid, (req as any).user);
   }
 
   @Get('all/pending/student')
+  @Roles(Role.Student)
   getAllPendingAssignmentsForStudent(@Request() req) {
     return this.assignmentsService.getAllPendingAssignmentsForStudent((req as any).user);
   }
 
   @Get('missed/student/:classroomid')
+  @Roles(Role.Student)
   @ApiParam({ name: 'classroomid' })
-  getMissedForClassroomForStudent(@Request() req, @Param('classroomid') classroomid: string) {
+  getMissedForClassroomForStudent(@Request() req, @Param('classroomid', new ParseUUIDPipe()) classroomid: string) {
     return this.assignmentsService.getMissedForClassroomForStudent(classroomid, (req as any).user)
   }
 
   @Get('all/missed/student')
+  @Roles(Role.Student)
   getAllMissedForStudent(@Request() req) {
     return this.assignmentsService.getAllMissedForStudent((req as any).user)
   }
 
   @Get('all/studentlist/pending/:announcementid')
+  @Roles(Role.Teacher)
   @ApiParam({ name: 'announcementid' })
-  getPendingStudentsForAnnouncement(@Request() req, @Param('announcementid') announcementid: string) {
+  getPendingStudentsForAnnouncement(@Request() req, @Param('announcementid', new ParseUUIDPipe()) announcementid: string) {
     return this.assignmentsService.getPendingStudentsForAnnouncement(announcementid, (req as any).user);
   }
 
@@ -102,7 +111,7 @@ export class AssignmentsController {
   @ApiBody({ type: GradeSubmissionDto })
   gradeSubmission(
     @Request() req,
-    @Param('submissionId') submissionId: string,
+    @Param('submissionId', new ParseUUIDPipe()) submissionId: string,
     @Body() body: GradeSubmissionDto,
   ) {
     return this.assignmentsService.gradeSubmission(submissionId, (req as any).user, body);

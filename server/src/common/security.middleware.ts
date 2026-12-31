@@ -25,7 +25,10 @@ export function securityHeadersMiddleware(
     );
   }
 
-  // Prevent caching sensitive auth/admin API responses
+  // Prevent caching sensitive auth/admin API responses and lock down framing/content on JSON API routes
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  }
   if (req.path.startsWith('/api/auth') || req.path.startsWith('/api/admin') || req.path.startsWith('/api/institution')) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');

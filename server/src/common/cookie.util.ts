@@ -18,13 +18,28 @@ export function parseCookies(cookieHeader?: string): Record<string, string> {
   return cookies;
 }
 
+export function resolveCookieSameSite(
+  rawValue = process.env.COOKIE_SAME_SITE,
+): 'lax' | 'strict' | 'none' {
+  const normalized = (rawValue || '').trim().toLowerCase();
+  if (normalized === 'none' || normalized === 'strict' || normalized === 'lax') {
+    return normalized;
+  }
+  return 'lax';
+}
+
 export function buildRefreshCookieOptions(maxAgeMs: number) {
   const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = resolveCookieSameSite();
+  const domain = process.env.COOKIE_DOMAIN?.trim() || undefined;
+
   return {
     httpOnly: true,
-    secure: isProd,
-    sameSite: (isProd ? 'lax' : 'lax') as 'lax',
+    // Browsers require Secure when SameSite=None
+    secure: isProd || sameSite === 'none',
+    sameSite,
     path: '/api/auth',
     maxAge: maxAgeMs,
+    ...(domain ? { domain } : {}),
   };
 }

@@ -2,7 +2,7 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { Worker, Job } from 'bullmq';
 import connection from './bullmq.options';
-import { NotificationsGateway } from './notifications.gateway';
+import { NotificationGateway } from './notification.gateway';
 import { NotificationService } from './notification.service';
 
 @Injectable()
@@ -11,7 +11,7 @@ export class NotificationWorkerService implements OnModuleInit, OnModuleDestroy 
     private readonly logger = new Logger(NotificationWorkerService.name);
 
     constructor(
-        private readonly notificationsGateway: NotificationsGateway,
+        private readonly notificationsGateway: NotificationGateway,
         private readonly notificationService: NotificationService,
     ) { }
 

@@ -1,18 +1,81 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
 interface RateLimitBucket {
   count: number;
   resetAt: number;
 }
 
+interface RedisLikeClient {
+  incr: (key: string) => Promise<number>;
+  pexpire: (key: string, ms: number) => Promise<number>;
+  pttl: (key: string) => Promise<number>;
+  del: (key: string) => Promise<number>;
+  quit: () => Promise<string>;
+  disconnect: () => void;
+  on: (event: string, listener: (...args: any[]) => void) => void;
+}
+
 /**
- * Sliding-window in-memory rate limiter for authentication endpoints.
- * Bounds memory usage via periodic expired-bucket pruning.
+ * Auth rate limiter supporting Redis (multi-replica safe via atomic INCR + PEXPIRE)
+ * with graceful fallback to a bounded in-memory sliding window when Redis is unconfigured
+ * or temporarily unreachable.
  */
 @Injectable()
-export class RateLimiterService {
+export class RateLimiterService implements OnModuleDestroy {
+  private readonly logger = new Logger(RateLimiterService.name);
   private readonly buckets = new Map<string, RateLimitBucket>();
   private lastPruneAt = Date.now();
+  private redisClient: RedisLikeClient | null = null;
+  private redisInitAttempted = false;
+
+  private getRedisClient(): RedisLikeClient | null {
+    if (this.redisInitAttempted) {
+      return this.redisClient;
+    }
+    this.redisInitAttempted = true;
+
+    const host = process.env.REDIS_HOST?.trim();
+    if (!host) {
+      return null;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const Redis = require('ioredis');
+      const client: RedisLikeClient = new Redis({
+        host,
+        port: Number(process.env.REDIS_PORT) || 6379,
+        username: process.env.REDIS_USERNAME || 'default',
+        password: process.env.REDIS_PASSWORD,
+        tls: process.env.REDIS_TLS === 'true' ? {} : undefined,
+        connectTimeout: 2000,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+      });
+      client.on('error', (err: unknown) => {
+        this.logger.warn(
+          `RateLimiter Redis error (falling back to memory): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+      this.redisClient = client;
+      return client;
+    } catch (err) {
+      this.logger.warn(
+        `Failed initializing Redis rate limiter (using in-memory fallback): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (!this.redisClient) return;
+    try {
+      await this.redisClient.quit();
+    } catch {
+      this.redisClient.disconnect();
+    }
+    this.redisClient = null;
+  }
 
   private pruneExpired(now: number): void {
     if (now - this.lastPruneAt < 60_000 && this.buckets.size < 10_000) {
@@ -24,6 +87,19 @@ export class RateLimiterService {
       }
     }
     this.lastPruneAt = now;
+  }
+
+  private throwTooMany(retryAfterSec: number, message?: string): never {
+    throw new HttpException(
+      {
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        message:
+          message ||
+          `Too many requests. Please try again in ${retryAfterSec} seconds.`,
+        retryAfterSeconds: retryAfterSec,
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
 
   consume(key: string, maxRequests: number, windowMs: number, message?: string): void {
@@ -38,23 +114,55 @@ export class RateLimiterService {
 
     if (existing.count >= maxRequests) {
       const retryAfterSec = Math.max(Math.ceil((existing.resetAt - now) / 1000), 1);
-      throw new HttpException(
-        {
-          statusCode: HttpStatus.TOO_MANY_REQUESTS,
-          message:
-            message ||
-            `Too many requests. Please try again in ${retryAfterSec} seconds.`,
-          retryAfterSeconds: retryAfterSec,
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      this.throwTooMany(retryAfterSec, message);
     }
 
     existing.count += 1;
   }
 
+  async consumeAsync(
+    key: string,
+    maxRequests: number,
+    windowMs: number,
+    message?: string,
+  ): Promise<void> {
+    const redis = this.getRedisClient();
+    if (!redis) {
+      this.consume(key, maxRequests, windowMs, message);
+      return;
+    }
+
+    const redisKey = `rl:${key}`;
+    let count: number;
+    let ttlMs: number;
+    try {
+      count = await redis.incr(redisKey);
+      if (count === 1) {
+        await redis.pexpire(redisKey, windowMs);
+        ttlMs = windowMs;
+      } else {
+        ttlMs = await redis.pttl(redisKey);
+        if (ttlMs < 0) {
+          await redis.pexpire(redisKey, windowMs);
+          ttlMs = windowMs;
+        }
+      }
+    } catch {
+      this.consume(key, maxRequests, windowMs, message);
+      return;
+    }
+
+    if (count > maxRequests) {
+      const retryAfterSec = Math.max(Math.ceil(ttlMs / 1000), 1);
+      this.throwTooMany(retryAfterSec, message);
+    }
+  }
+
   reset(key: string): void {
     this.buckets.delete(key);
+    if (this.redisClient) {
+      void this.redisClient.del(`rl:${key}`).catch(() => {});
+    }
   }
 }
 

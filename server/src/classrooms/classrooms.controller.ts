@@ -12,6 +12,7 @@ import {
   NotFoundException,
   Delete,
   Query,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiParam, ApiQuery, ApiResponse, getSchemaPath } from '@nestjs/swagger';
 import { ClassroomsService } from './classrooms.service';
@@ -64,7 +65,7 @@ export class ClassroomsController {
 
   @Get('class/:id/overview')
   async getClassroomOverview(
-    @Param('id') classroomId: string,
+    @Param('id', new ParseUUIDPipe()) classroomId: string,
     @Request() req,
   ) {
     return this.classroomsService.getClassroomOverview(classroomId, req.user);
@@ -76,13 +77,14 @@ export class ClassroomsController {
   @ApiResponse({ status: 200, description: 'Classroom details returned successfully', type: ClassroomResponseDto })
   @ApiResponse({ status: 404, description: 'Classroom not found' })
   async getClassroomDetails(
-    @Param('id') classroomId: string,
+    @Param('id', new ParseUUIDPipe()) classroomId: string,
     @Request() req,
   ): Promise<IClassroom> {
     return this.classroomsService.getClassRoomdetails(classroomId, req.user);
   }
 
   @Post('/announcements')
+  @Roles(Role.Teacher)
   @ApiOperation({ summary: 'Create a new announcement in a classroom' })
   @ApiBody({ type: CreateAnnouncementDto })
   async createAnnouncement(
@@ -96,6 +98,7 @@ export class ClassroomsController {
   }
 
   @Post("/announce-files")
+  @Roles(Role.Teacher)
   @UseInterceptors(FilesInterceptor("files", 10, {
     limits: { fileSize: 100 * 1024 * 1024 },
   }))
@@ -132,7 +135,7 @@ export class ClassroomsController {
   @Get('announcements/:classroomId')
   @ApiParam({ name: 'classroomId', description: 'Classroom ID (UUID)' })
   async getAnnouncements(
-    @Param('classroomId') classroomId: string,
+    @Param('classroomId', new ParseUUIDPipe()) classroomId: string,
     @Request() req,
   ): Promise<ClassroomAnnouncement[]> {
     await this.classroomsService.assertUserBelongsToClassroom(req.user.id, classroomId);
@@ -171,7 +174,7 @@ export class ClassroomsController {
   })
   @ApiResponse({ status: 404, description: 'Announcement not found' })
   async getAnnouncement(
-    @Param('announcementId') announcementId: string,
+    @Param('announcementId', new ParseUUIDPipe()) announcementId: string,
     @Request() req: any,
   ) {
     return this.classroomsService.getAnnouncement(announcementId, req.user);
@@ -205,7 +208,7 @@ export class ClassroomsController {
   @ApiResponse({ status: 404, description: 'Classroom not found' })
   @ApiResponse({ status: 403, description: 'Forbidden' })
   async getAllClassroomUsers(
-    @Param('id') classroomId: string,
+    @Param('id', new ParseUUIDPipe()) classroomId: string,
     @Request() req,
   ): Promise<IClassroomUser[]> {
     return this.classroomsService.getAllClassroomUsers(classroomId, req.user);
@@ -219,7 +222,7 @@ export class ClassroomsController {
   @ApiResponse({ status: 403, description: "Forbidden" })
   @ApiResponse({ status: 404, description: "File not found" })
   async deleteFiles(
-    @Param('announcementId') announcementId: string,
+    @Param('announcementId', new ParseUUIDPipe()) announcementId: string,
     @Request() req: any,
   ) {
     await this.classroomsService.deleteAnnouncement(announcementId, req.user);
@@ -234,8 +237,8 @@ export class ClassroomsController {
   @ApiResponse({ status: 200, description: 'Student removed from classroom successfully' })
   @ApiResponse({ status: 403, description: 'Forbidden' })
   async removeStudentFromClassroom(
-    @Param('studentId') studentId: string,
-    @Query('classroomId') classroomId: string,
+    @Param('studentId', new ParseUUIDPipe()) studentId: string,
+    @Query('classroomId', new ParseUUIDPipe()) classroomId: string,
     @Request() req: any,
   ) {
 
@@ -250,7 +253,7 @@ export class ClassroomsController {
   @ApiParam({ name: 'classroomId', description: 'Classroom ID (UUID)' })
   @ApiOperation({ summary: 'Leave a classroom' })
   async leaveClassroom(
-    @Param('classroomId') classroomId: string,
+    @Param('classroomId', new ParseUUIDPipe()) classroomId: string,
     @Request() req: any,
     ) {
     await this.classroomsService.leaveClassroom(classroomId, req.user);
@@ -262,7 +265,7 @@ export class ClassroomsController {
   @ApiParam({ name: 'classroomId', description: 'Classroom ID (UUID)' })
   @ApiOperation({ summary: 'Delete a classroom' })
   async deleteClassRoom(
-    @Param('classroomId') classroomId: string,
+    @Param('classroomId', new ParseUUIDPipe()) classroomId: string,
     @Request() req: any,
   ) {
     await this.classroomsService.deleteClassroom(classroomId, req.user);

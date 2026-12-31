@@ -34,5 +34,6 @@ import { UsersModule } from 'src/users/users.module';
     ],
     controllers: [LiveSessionController],
     providers: [LiveSessionService, LivekitService, LiveSessionGateway],
+    exports: [LivekitService, LiveSessionService],
 })
 export class LiveSessionModule { }

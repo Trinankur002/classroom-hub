@@ -404,24 +404,29 @@ export class AuthService {
     actor?: User | null,
     meta?: SessionClientMeta,
   ): Promise<{ success: true }> {
+    let resolvedActor: User | null = actor ?? null;
+
     if (this.sessionService && rawRefreshToken) {
       const session = await this.sessionService.findByRefreshToken(rawRefreshToken);
       if (session) {
+        if (!resolvedActor?.id) {
+          resolvedActor = await this.usersService.findById(session.userId);
+        }
         await this.sessionService.revokeFamily(session.familyId, 'user_logout');
       }
-    } else if (this.sessionService && actor?.id && (actor as any).sessionId) {
+    } else if (this.sessionService && resolvedActor?.id && (resolvedActor as any).sessionId) {
       await this.sessionService.revokeSessionById(
-        (actor as any).sessionId,
-        actor.id,
+        (resolvedActor as any).sessionId,
+        resolvedActor.id,
         'user_logout',
       );
     }
 
-    if (actor?.id) {
+    if (resolvedActor?.id) {
       await this.authEventsService?.record({
-        userId: actor.id,
-        email: actor.email,
-        institutionId: actor.institutionId ?? null,
+        userId: resolvedActor.id,
+        email: resolvedActor.email,
+        institutionId: resolvedActor.institutionId ?? null,
         eventType: AuthEventType.LOGOUT,
         success: true,
         ipAddress: meta?.ipAddress,
@@ -737,28 +742,81 @@ export class AuthService {
 
     const otpRecord = await this.validatePasswordResetOtp(user.id, resetPasswordDto.otp);
 
-    // Atomically consume the OTP so concurrent replay requests cannot both succeed
-    const consumeResult = await this.passwordResetOtpRepository.query(
-      `UPDATE password_reset_otps
-       SET used = true
-       WHERE id = $1 AND used = false
-       RETURNING id`,
-      [otpRecord.id],
-    );
-    const consumedRows = Array.isArray(consumeResult)
-      ? Array.isArray(consumeResult[0])
-        ? consumeResult[0]
-        : consumeResult
-      : [];
-    if (!consumedRows.length) {
-      throw new BadRequestException('Invalid OTP or expired OTP');
+    let updatedUser: User;
+    const manager = this.passwordResetOtpRepository.manager;
+    if (manager?.transaction) {
+      updatedUser = await manager.transaction(async (tx) => {
+        // Atomically consume the OTP inside the same transaction as the password update
+        const consumeResult = await tx.query(
+          `UPDATE password_reset_otps
+           SET used = true
+           WHERE id = $1 AND used = false
+           RETURNING id`,
+          [otpRecord.id],
+        );
+        const consumedRows = Array.isArray(consumeResult)
+          ? Array.isArray(consumeResult[0])
+            ? consumeResult[0]
+            : consumeResult
+          : [];
+        if (!consumedRows.length) {
+          throw new BadRequestException('Invalid OTP or expired OTP');
+        }
+
+        const hashedPassword = await bcrypt.hash(resetPasswordDto.newPassword, 10);
+        const userResult = await tx.query(
+          `UPDATE users
+           SET password = $1,
+               "passwordChangedAt" = now(),
+               "tokenVersion" = COALESCE("tokenVersion", 0) + 1,
+               "failedLoginAttempts" = 0,
+               "lockedUntil" = NULL
+           WHERE id = $2
+           RETURNING *`,
+          [hashedPassword, user.id],
+        );
+        const updatedRows = Array.isArray(userResult)
+          ? Array.isArray(userResult[0])
+            ? userResult[0]
+            : userResult
+          : [];
+        const savedRow = updatedRows[0];
+        if (!savedRow) {
+          throw new BadRequestException('Invalid OTP or expired OTP');
+        }
+
+        await tx.query(
+          `UPDATE password_reset_otps SET used = true WHERE "userId" = $1 AND used = false`,
+          [user.id],
+        );
+
+        return savedRow as User;
+      });
+    } else {
+      // Fallback for unit-test mocks without EntityManager.transaction
+      const consumeResult = await this.passwordResetOtpRepository.query(
+        `UPDATE password_reset_otps
+         SET used = true
+         WHERE id = $1 AND used = false
+         RETURNING id`,
+        [otpRecord.id],
+      );
+      const consumedRows = Array.isArray(consumeResult)
+        ? Array.isArray(consumeResult[0])
+          ? consumeResult[0]
+          : consumeResult
+        : [];
+      if (!consumedRows.length) {
+        throw new BadRequestException('Invalid OTP or expired OTP');
+      }
+
+      updatedUser = await this.usersService.setPasswordById(
+        user.id,
+        resetPasswordDto.newPassword,
+      );
+      await this.passwordResetOtpRepository.update({ userId: user.id }, { used: true });
     }
 
-    const updatedUser = await this.usersService.setPasswordById(
-      user.id,
-      resetPasswordDto.newPassword,
-    );
-    await this.passwordResetOtpRepository.update({ userId: user.id }, { used: true });
     await this.sessionService?.revokeAllForUser(user.id, 'password_reset');
 
     await this.authEventsService?.record({

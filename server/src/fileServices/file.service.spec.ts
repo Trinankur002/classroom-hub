@@ -63,4 +63,30 @@ describe('FileService (authorization regressions)', () => {
       service.deleteFiles(['f1'], { id: 'teacher-b', role: Role.Teacher } as any),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('blocks students from deleting submitted/graded assignment files while allowing owning teacher (SEC-12)', async () => {
+    const { service, fileRepo, assignmentRepo } = build();
+    fileRepo.findBy.mockResolvedValue([
+      { id: 'f-sub', userId: 'student-a', assignmentId: 'asg-1', key: 'k-sub' },
+    ]);
+    assignmentRepo.findOne.mockResolvedValue({
+      id: 'asg-1',
+      studentId: 'student-a',
+      announcement: { teacherId: 'teacher-a', classroom: { teacherId: 'teacher-a' } },
+    });
+
+    await expect(
+      service.deleteFiles(['f-sub'], { id: 'student-a', role: Role.Student } as any),
+    ).rejects.toThrow(ForbiddenException);
+
+    const gcsConfig = require('./gcs.config');
+    jest.spyOn(gcsConfig, 'getBucket').mockReturnValue({
+      file: () => ({ delete: jest.fn().mockResolvedValue(undefined) }),
+    });
+    fileRepo.delete.mockResolvedValue({ affected: 1 });
+
+    await expect(
+      service.deleteFiles(['f-sub'], { id: 'teacher-a', role: Role.Teacher } as any),
+    ).resolves.toBeUndefined();
+  });
 });

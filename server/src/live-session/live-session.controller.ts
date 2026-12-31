@@ -9,6 +9,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { RolesGuard } from 'src/auth/roles.guard';
+import { Roles } from 'src/auth/roles.decorator';
+import { Role } from 'src/users/entities/role.enum';
 import { LiveSessionService } from './services/live-session.service';
 import { ApproveParticipantDto } from './dto/approve-participant.dto';
 import { ModerateParticipantDto } from './dto/moderate-participant.dto';
@@ -17,11 +20,12 @@ import { CreateLiveSessionMessageDto } from './dto/create-live-session-message.d
 import { LowerHandDto } from './dto/lower-hand.dto';
 
 @Controller('live-sessions')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class LiveSessionController {
   constructor(private readonly liveService: LiveSessionService) {}
 
   @Get('teacher/active')
+  @Roles(Role.Teacher)
   async getTeacherActiveSession(@Request() req) {
     const session = await this.liveService.getTeacherActiveSession(req.user.id);
     if (!session) {
@@ -45,6 +49,7 @@ export class LiveSessionController {
   }
 
   @Post(':classroomId/start')
+  @Roles(Role.Teacher)
   async startSession(
     @Request() req,
     @Param('classroomId', new ParseUUIDPipe()) classroomId: string,
@@ -105,6 +110,7 @@ export class LiveSessionController {
   }
 
   @Post(':sessionId/approve-participant')
+  @Roles(Role.Teacher)
   async approveParticipant(
     @Request() req,
     @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
@@ -143,11 +149,13 @@ export class LiveSessionController {
   }
 
   @Post(':sessionId/end')
+  @Roles(Role.Teacher)
   endSession(@Request() req, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) {
     return this.liveService.endSession(sessionId, req.user.id, req.user.role);
   }
 
   @Post(':sessionId/remove-participant')
+  @Roles(Role.Teacher)
   removeParticipant(
     @Request() req,
     @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
@@ -157,6 +165,7 @@ export class LiveSessionController {
   }
 
   @Post(':sessionId/moderate')
+  @Roles(Role.Teacher)
   moderateParticipant(
     @Request() req,
     @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
@@ -171,11 +180,13 @@ export class LiveSessionController {
   }
 
   @Get(':sessionId/waiting-room')
+  @Roles(Role.Teacher)
   getWaitingRoom(@Request() req, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) {
     return this.liveService.getWaitingParticipants(sessionId, req.user.id, req.user.role);
   }
 
   @Get(':sessionId/raised-hands')
+  @Roles(Role.Teacher)
   getRaisedHands(@Request() req, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) {
     return this.liveService.getRaisedHands(sessionId, req.user.id, req.user.role);
   }

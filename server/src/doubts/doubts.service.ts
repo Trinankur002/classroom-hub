@@ -146,7 +146,7 @@ export class DoubtsService {
             classroomId: data.classroomId,
             snippet: (data.doubtDescribtion || '').slice(0, 140),
           },
-        });
+        }).catch((err) => this.logger.warn(`Failed to emit NEW_DOUBT event: ${err?.message || err}`));
 
         return finalDoubt;
       });
@@ -268,7 +268,7 @@ export class DoubtsService {
           metadata: {
             doubtId: doubt.id,
           },
-        });
+        }).catch((err) => this.logger.warn(`Failed to emit DOUBT_ANSWERED event: ${err?.message || err}`));
       }
 
       return finalDoubt;

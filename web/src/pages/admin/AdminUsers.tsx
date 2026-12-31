@@ -40,7 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import adminService, { extractAdminError } from "@/services/adminService";
-import { AdminInstitution, AdminUser, AdminUserDetail } from "@/types/admin";
+import { AdminInstitution, AdminUser, AdminUserDetail, AuditLogItem } from "@/types/admin";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/AuthContext";
 
@@ -61,6 +61,11 @@ export default function AdminUsers() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailAuditLogs, setDetailAuditLogs] = useState<AuditLogItem[]>([]);
+  const [detailAuditTotal, setDetailAuditTotal] = useState(0);
+  const [detailAuditPage, setDetailAuditPage] = useState(1);
+  const [detailAuditLoading, setDetailAuditLoading] = useState(false);
+  const detailAuditLimit = 10;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState({
@@ -70,6 +75,7 @@ export default function AdminUsers() {
     role: "Student",
     institutionId: "none",
   });
+  const [createSuperAdminConfirm, setCreateSuperAdminConfirm] = useState("");
 
   const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
   const [editForm, setEditForm] = useState({
@@ -83,6 +89,7 @@ export default function AdminUsers() {
   const [nextRole, setNextRole] = useState("");
   const [nextInstitutionId, setNextInstitutionId] = useState<string>("none");
   const [roleReason, setRoleReason] = useState("");
+  const [roleSuperAdminConfirm, setRoleSuperAdminConfirm] = useState("");
 
   const [statusTarget, setStatusTarget] = useState<AdminUser | null>(null);
   const [statusReason, setStatusReason] = useState("");
@@ -138,13 +145,38 @@ export default function AdminUsers() {
       .catch(() => {});
   }, []);
 
+  const loadUserAuditLogs = useCallback(async (userId: string, targetPage: number) => {
+    setDetailAuditLoading(true);
+    try {
+      const logPage = await adminService.getUserAuditLogs(userId, {
+        page: targetPage,
+        limit: detailAuditLimit,
+      });
+      setDetailAuditLogs(logPage.items);
+      setDetailAuditTotal(logPage.total);
+      setDetailAuditPage(targetPage);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load user audit logs",
+        description: extractAdminError(err),
+      });
+    } finally {
+      setDetailAuditLoading(false);
+    }
+  }, [toast]);
+
   const openDetail = async (userId: string) => {
     setDetailOpen(true);
     setDetailLoading(true);
     setDetail(null);
+    setDetailAuditLogs([]);
+    setDetailAuditTotal(0);
+    setDetailAuditPage(1);
     try {
       const data = await adminService.getUser(userId);
       setDetail(data);
+      void loadUserAuditLogs(userId, 1);
     } catch (err) {
       toast({
         variant: "destructive",
@@ -172,10 +204,32 @@ export default function AdminUsers() {
     setNextRole(user.role === "SystemUser" ? "" : String(user.role));
     setNextInstitutionId(user.institutionId || "none");
     setRoleReason("");
+    setRoleSuperAdminConfirm("");
   };
+
+  const isCreateSuperAdminConfirmed =
+    createForm.role !== "SuperAdmin" ||
+    createSuperAdminConfirm.trim() === "SUPER ADMIN";
+
+  const needsRoleSuperAdminConfirm =
+    !!roleTarget &&
+    nextRole === "SuperAdmin" &&
+    roleTarget.role !== "SuperAdmin";
+
+  const isRoleSuperAdminConfirmed =
+    !needsRoleSuperAdminConfirm ||
+    roleSuperAdminConfirm.trim() === "SUPER ADMIN";
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isCreateSuperAdminConfirmed) {
+      toast({
+        variant: "destructive",
+        title: "Confirmation required",
+        description: 'Type "SUPER ADMIN" to create a SuperAdmin account.',
+      });
+      return;
+    }
     try {
       await adminService.createUser({
         name: createForm.name.trim(),
@@ -192,6 +246,7 @@ export default function AdminUsers() {
       toast({ title: "User created", description: createForm.email });
       setCreateOpen(false);
       setCreateForm({ name: "", email: "", password: "", role: "Student", institutionId: "none" });
+      setCreateSuperAdminConfirm("");
       void load();
     } catch (err) {
       toast({ variant: "destructive", title: "Create failed", description: extractAdminError(err) });
@@ -226,6 +281,14 @@ export default function AdminUsers() {
       toast({ variant: "destructive", title: "Please select a role" });
       return;
     }
+    if (!isRoleSuperAdminConfirmed) {
+      toast({
+        variant: "destructive",
+        title: "Confirmation required",
+        description: 'Type "SUPER ADMIN" to grant SuperAdmin privileges.',
+      });
+      return;
+    }
     try {
       if (roleTarget.role === "SystemUser") {
         await adminService.migrateSystemUser(roleTarget.id, {
@@ -252,6 +315,7 @@ export default function AdminUsers() {
       }
       toast({ title: "User role updated", description: "Active sessions were revoked." });
       setRoleTarget(null);
+      setRoleSuperAdminConfirm("");
       void load();
     } catch (err) {
       toast({ variant: "destructive", title: "Role update failed", description: extractAdminError(err) });
@@ -547,7 +611,13 @@ export default function AdminUsers() {
       )}
 
       {/* Create User Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) setCreateSuperAdminConfirm("");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Create User Account</DialogTitle>
@@ -568,7 +638,13 @@ export default function AdminUsers() {
             </div>
             <div className="space-y-2">
               <Label>Role</Label>
-              <Select value={createForm.role} onValueChange={(v) => setCreateForm((f) => ({ ...f, role: v }))}>
+              <Select
+                value={createForm.role}
+                onValueChange={(v) => {
+                  setCreateForm((f) => ({ ...f, role: v }));
+                  if (v !== "SuperAdmin") setCreateSuperAdminConfirm("");
+                }}
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Student">Student</SelectItem>
@@ -578,6 +654,20 @@ export default function AdminUsers() {
                 </SelectContent>
               </Select>
             </div>
+            {createForm.role === "SuperAdmin" && (
+              <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                <p className="text-xs font-medium text-destructive">
+                  Warning: SuperAdmin grants unrestricted platform-wide access. Type{" "}
+                  <span className="font-mono font-semibold">SUPER ADMIN</span> to confirm.
+                </p>
+                <Input
+                  aria-label="Confirm SuperAdmin creation"
+                  placeholder="SUPER ADMIN"
+                  value={createSuperAdminConfirm}
+                  onChange={(e) => setCreateSuperAdminConfirm(e.target.value)}
+                />
+              </div>
+            )}
             {createForm.role !== "SuperAdmin" && (
               <div className="space-y-2">
                 <Label>Institution {createForm.role === "InstitutionAdmin" ? "*" : "(optional)"}</Label>
@@ -594,7 +684,7 @@ export default function AdminUsers() {
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit">Create User</Button>
+              <Button type="submit" disabled={!isCreateSuperAdminConfirmed}>Create User</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -705,17 +795,52 @@ export default function AdminUsers() {
               </div>
 
               <div>
-                <h4 className="mb-2 text-sm font-semibold">Recent Account Audit History</h4>
-                {detail.recentAuditLogs.length === 0 ? (
+                <div className="mb-2 flex items-center justify-between">
+                  <h4 className="text-sm font-semibold">Account Audit History</h4>
+                  <span className="text-xs text-muted-foreground">{detailAuditTotal} total</span>
+                </div>
+                {detailAuditLoading ? (
+                  <div className="space-y-1.5">
+                    {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
+                  </div>
+                ) : detailAuditLogs.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No audit events for this user.</p>
                 ) : (
                   <div className="space-y-1.5">
-                    {detail.recentAuditLogs.slice(0, 6).map((log) => (
+                    {detailAuditLogs.map((log) => (
                       <div key={log.id} className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
                         <span className="font-mono">{log.action}</span>
                         <span className="text-muted-foreground">{new Date(log.createdAt).toLocaleString()}</span>
                       </div>
                     ))}
+                    {Math.ceil(detailAuditTotal / detailAuditLimit) > 1 && (
+                      <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
+                        <span>
+                          Page {detailAuditPage} of {Math.max(Math.ceil(detailAuditTotal / detailAuditLimit), 1)}
+                        </span>
+                        <div className="flex gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={detailAuditPage <= 1 || detailAuditLoading}
+                            onClick={() => void loadUserAuditLogs(detail.user.id, detailAuditPage - 1)}
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                              detailAuditPage >= Math.ceil(detailAuditTotal / detailAuditLimit) ||
+                              detailAuditLoading
+                            }
+                            onClick={() => void loadUserAuditLogs(detail.user.id, detailAuditPage + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -725,7 +850,15 @@ export default function AdminUsers() {
       </Dialog>
 
       {/* Change Role / Migrate Legacy SystemUser Dialog */}
-      <Dialog open={!!roleTarget} onOpenChange={(open) => !open && setRoleTarget(null)}>
+      <Dialog
+        open={!!roleTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRoleTarget(null);
+            setRoleSuperAdminConfirm("");
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
@@ -738,7 +871,13 @@ export default function AdminUsers() {
           <div className="space-y-4">
             <div className="space-y-2">
               <Label>Role *</Label>
-              <Select value={nextRole} onValueChange={setNextRole}>
+              <Select
+                value={nextRole}
+                onValueChange={(v) => {
+                  setNextRole(v);
+                  if (v !== "SuperAdmin") setRoleSuperAdminConfirm("");
+                }}
+              >
                 <SelectTrigger><SelectValue placeholder="Explicitly choose target role..." /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Student">Student</SelectItem>
@@ -748,6 +887,20 @@ export default function AdminUsers() {
                 </SelectContent>
               </Select>
             </div>
+            {needsRoleSuperAdminConfirm && (
+              <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                <p className="text-xs font-medium text-destructive">
+                  Warning: Granting SuperAdmin gives full unrestricted access to all institutions and users.
+                  Type <span className="font-mono font-semibold">SUPER ADMIN</span> to confirm.
+                </p>
+                <Input
+                  aria-label="Confirm SuperAdmin role assignment"
+                  placeholder="SUPER ADMIN"
+                  value={roleSuperAdminConfirm}
+                  onChange={(e) => setRoleSuperAdminConfirm(e.target.value)}
+                />
+              </div>
+            )}
             {nextRole && nextRole !== "SuperAdmin" && (
               <div className="space-y-2">
                 <Label>Institution {nextRole === "InstitutionAdmin" ? "*" : "(optional)"}</Label>
@@ -775,7 +928,7 @@ export default function AdminUsers() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRoleTarget(null)}>Cancel</Button>
-            <Button disabled={!nextRole} onClick={() => void handleSaveRole()}>Save Role</Button>
+            <Button disabled={!nextRole || !isRoleSuperAdminConfirmed} onClick={() => void handleSaveRole()}>Save Role</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -71,7 +71,7 @@ export class AuthController {
     @Request() req: any,
     @Response({ passthrough: true }) res: ExpressResponse,
   ) {
-    this.rateLimiter.consume(
+    await this.rateLimiter.consumeAsync(
       `signup:${extractClientIp(req)}`,
       10,
       15 * 60 * 1000,
@@ -89,7 +89,7 @@ export class AuthController {
     @Request() req: any,
     @Response({ passthrough: true }) res: ExpressResponse,
   ) {
-    this.rateLimiter.consume(
+    await this.rateLimiter.consumeAsync(
       `login:${extractClientIp(req)}`,
       20,
       15 * 60 * 1000,
@@ -105,7 +105,7 @@ export class AuthController {
     @Request() req: any,
     @Response({ passthrough: true }) res: ExpressResponse,
   ) {
-    this.rateLimiter.consume(`refresh:${extractClientIp(req)}`, 60, 15 * 60 * 1000);
+    await this.rateLimiter.consumeAsync(`refresh:${extractClientIp(req)}`, 60, 15 * 60 * 1000);
     const cookies = parseCookies(req?.headers?.cookie);
     const rawRefreshToken = cookies[REFRESH_TOKEN_COOKIE_NAME];
     if (!rawRefreshToken) {
@@ -160,8 +160,8 @@ export class AuthController {
 
   @Post('forgot-password')
   @ApiBody({ type: ForgotPasswordDto })
-  forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto, @Request() req: any) {
-    this.rateLimiter.consume(
+  async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto, @Request() req: any) {
+    await this.rateLimiter.consumeAsync(
       `forgot:${extractClientIp(req)}`,
       10,
       15 * 60 * 1000,
@@ -177,7 +177,7 @@ export class AuthController {
     @Request() req: any,
     @Response({ passthrough: true }) res: ExpressResponse,
   ) {
-    this.rateLimiter.consume(
+    await this.rateLimiter.consumeAsync(
       `reset:${extractClientIp(req)}`,
       10,
       15 * 60 * 1000,
@@ -190,8 +190,8 @@ export class AuthController {
 
   @Post('verify-reset-otp')
   @ApiBody({ type: VerifyResetOtpDto })
-  verifyResetOtp(@Body() verifyResetOtpDto: VerifyResetOtpDto, @Request() req: any) {
-    this.rateLimiter.consume(
+  async verifyResetOtp(@Body() verifyResetOtpDto: VerifyResetOtpDto, @Request() req: any) {
+    await this.rateLimiter.consumeAsync(
       `verify-otp:${extractClientIp(req)}`,
       15,
       15 * 60 * 1000,
@@ -202,16 +202,16 @@ export class AuthController {
 
   @Post('verify-email')
   @ApiBody({ type: VerifyEmailDto })
-  verifyEmail(@Body() dto: VerifyEmailDto, @Request() req: any) {
-    this.rateLimiter.consume(`verify-email:${extractClientIp(req)}`, 20, 15 * 60 * 1000);
+  async verifyEmail(@Body() dto: VerifyEmailDto, @Request() req: any) {
+    await this.rateLimiter.consumeAsync(`verify-email:${extractClientIp(req)}`, 20, 15 * 60 * 1000);
     return this.authService.verifyEmail(dto.token, this.extractMeta(req));
   }
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Post('resend-verification')
-  resendVerification(@Request() req: any) {
-    this.rateLimiter.consume(`resend-verify:${req.user.id}`, 3, 60 * 60 * 1000);
+  async resendVerification(@Request() req: any) {
+    await this.rateLimiter.consumeAsync(`resend-verify:${req.user.id}`, 3, 60 * 60 * 1000);
     return this.authService.sendVerificationEmailForUser(req.user, this.extractMeta(req));
   }
 

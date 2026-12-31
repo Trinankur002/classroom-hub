@@ -25,12 +25,14 @@ export class FileEntity {
     })
     role: Role;
 
+    @Index('IDX_files_classroomId')
     @Column({ type: 'uuid', nullable: true })
     classroomId: string;
-    @ManyToOne(() => Classroom)
+    @ManyToOne(() => Classroom, { onDelete: 'SET NULL' })
     @JoinColumn({ name: 'classroomId' })
     classroom: Classroom;
 
+    @Index('IDX_files_announcementId')
     @Column({ type: 'uuid', nullable: true })
     announcementId: string;
     @ManyToOne(() => ClassroomAnnouncement, (announcement) => announcement.files, { onDelete: 'SET NULL' })
@@ -44,6 +46,7 @@ export class FileEntity {
     @JoinColumn({ name: 'userId' })
     user: User;
 
+    @Index('IDX_files_assignmentId')
     @Column({ type: 'uuid', nullable: true })
     assignmentId: string;
     @ManyToOne(() => Assignment, (assignment) => assignment.files, { onDelete: 'CASCADE' })

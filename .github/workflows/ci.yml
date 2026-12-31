@@ -48,8 +48,98 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+  db-migrations:
+    name: PostgreSQL Migrations & Constraints
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: classroom_hub_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run migrations on fresh PostgreSQL 16 database
+        env:
+          DB_HOST: localhost
+          DB_PORT: "5432"
+          DB_USERNAME: ci_user
+          DB_PASSWORD: ci_password
+          DB_NAME: classroom_hub_ci
+          DB_SSL: "false"
+        run: npm run migration:run
+
+      - name: Verify immutability triggers and unique constraints
+        env:
+          PGPASSWORD: ci_password
+        run: |
+          psql -h localhost -U ci_user -d classroom_hub_ci -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint WHERE conname = 'UQ_push_subscriptions_user_endpoint'
+            ) THEN
+              RAISE EXCEPTION 'Missing UQ_push_subscriptions_user_endpoint constraint';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint WHERE conname = 'UQ_chat_participants_room_user'
+            ) THEN
+              RAISE EXCEPTION 'Missing UQ_chat_participants_room_user constraint';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger WHERE tgname = 'trg_audit_logs_immutable_update'
+            ) THEN
+              RAISE EXCEPTION 'Missing trg_audit_logs_immutable_update trigger';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger WHERE tgname = 'trg_audit_logs_immutable_delete'
+            ) THEN
+              RAISE EXCEPTION 'Missing trg_audit_logs_immutable_delete trigger';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger WHERE tgname = 'trg_auth_events_immutable_update'
+            ) THEN
+              RAISE EXCEPTION 'Missing trg_auth_events_immutable_update trigger';
+            END IF;
+
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger WHERE tgname = 'trg_auth_events_immutable_delete'
+            ) THEN
+              RAISE EXCEPTION 'Missing trg_auth_events_immutable_delete trigger';
+            END IF;
+          END $$;
+          SQL
+
   frontend:
-    name: Frontend (Type-check, Lint, Build)
+    name: Frontend (Type-check, Test, Lint, Build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -71,6 +161,9 @@ jobs:
 
       - name: TypeScript check
         run: npx tsc --noEmit -p tsconfig.app.json
+
+      - name: Run frontend unit tests
+        run: npm test
 
       - name: Run ESLint (non-blocking until 84 legacy no-explicit-any errors are resolved)
         continue-on-error: true

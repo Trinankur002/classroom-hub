@@ -7,10 +7,12 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 
 @Entity('push_subscriptions')
+@Unique('UQ_push_subscriptions_user_endpoint', ['userId', 'endpoint'])
 export class PushSubscriptionEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

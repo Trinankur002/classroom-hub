@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Plus, Search, Trash2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +28,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Table,
   TableBody,
   TableCell,
@@ -36,7 +43,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import adminService, { extractAdminError } from "@/services/adminService";
-import { AdminInstitutionDetail, AdminUser, InstitutionStatus } from "@/types/admin";
+import { AdminClassroomItem, AdminInstitutionDetail, AdminUser, InstitutionStatus } from "@/types/admin";
 import { InstitutionStatusBadge } from "./AdminInstitutions";
 import { useToast } from "@/hooks/use-toast";
 
@@ -45,7 +52,16 @@ export default function AdminInstitutionDetails() {
   const { toast } = useToast();
   const [institution, setInstitution] = useState<AdminInstitutionDetail | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersPage, setUsersPage] = useState(1);
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("all");
+  const [classrooms, setClassrooms] = useState<AdminClassroomItem[]>([]);
+  const [classroomsTotal, setClassroomsTotal] = useState(0);
+  const [classroomsPage, setClassroomsPage] = useState(1);
+  const [classroomSearch, setClassroomSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const pageLimit = 20;
 
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -62,17 +78,18 @@ export default function AdminInstitutionDetails() {
   const [statusTarget, setStatusTarget] = useState<InstitutionStatus | null>(null);
   const [statusReason, setStatusReason] = useState("");
   const [removeAdminTarget, setRemoveAdminTarget] = useState<AdminUser | null>(null);
+  const [removeTargetRole, setRemoveTargetRole] = useState<"Teacher" | "Student">("Teacher");
+
+  const [settingsText, setSettingsText] = useState("{}");
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [settingsSaving, setSettingsSaving] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     try {
-      const [detail, userPage] = await Promise.all([
-        adminService.getInstitution(id),
-        adminService.listInstitutionUsers(id, { page: 1, limit: 50 }),
-      ]);
+      const detail = await adminService.getInstitution(id);
       setInstitution(detail);
-      setUsers(userPage.items);
       setEditForm({
         name: detail.name,
         contactEmail: detail.contactEmail || "",
@@ -80,6 +97,8 @@ export default function AdminInstitutionDetails() {
         maxUsers: detail.maxUsers ? String(detail.maxUsers) : "",
         maxClassrooms: detail.maxClassrooms ? String(detail.maxClassrooms) : "",
       });
+      setSettingsText(JSON.stringify(detail.settings || {}, null, 2));
+      setSettingsError(null);
     } catch (err) {
       toast({
         variant: "destructive",
@@ -91,9 +110,62 @@ export default function AdminInstitutionDetails() {
     }
   }, [id, toast]);
 
+  const loadUsers = useCallback(async () => {
+    if (!id) return;
+    try {
+      const userPage = await adminService.listInstitutionUsers(id, {
+        search: userSearch.trim() || undefined,
+        role: userRoleFilter === "all" ? undefined : userRoleFilter,
+        page: usersPage,
+        limit: pageLimit,
+      });
+      setUsers(userPage.items);
+      setUsersTotal(userPage.total);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load institution users",
+        description: extractAdminError(err),
+      });
+    }
+  }, [id, toast, userRoleFilter, userSearch, usersPage]);
+
+  const loadClassrooms = useCallback(async () => {
+    if (!id) return;
+    try {
+      const classPage = await adminService.listInstitutionClassrooms(id, {
+        search: classroomSearch.trim() || undefined,
+        page: classroomsPage,
+        limit: pageLimit,
+      });
+      setClassrooms(classPage.items);
+      setClassroomsTotal(classPage.total);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load institution classrooms",
+        description: extractAdminError(err),
+      });
+    }
+  }, [classroomSearch, classroomsPage, id, toast]);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadUsers();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [loadUsers]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadClassrooms();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [loadClassrooms]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,12 +224,43 @@ export default function AdminInstitutionDetails() {
   const handleRemoveAdmin = async () => {
     if (!id || !removeAdminTarget) return;
     try {
-      await adminService.removeInstitutionAdmin(id, removeAdminTarget.id);
-      toast({ title: "Institution admin removed" });
+      await adminService.removeInstitutionAdmin(id, removeAdminTarget.id, removeTargetRole);
+      toast({
+        title: "Institution admin removed",
+        description: `${removeAdminTarget.email} reassigned to ${removeTargetRole}.`,
+      });
       setRemoveAdminTarget(null);
+      setRemoveTargetRole("Teacher");
       void load();
+      void loadUsers();
     } catch (err) {
       toast({ variant: "destructive", title: "Failed to remove admin", description: extractAdminError(err) });
+    }
+  };
+
+  const handleSaveSettings = async () => {
+    if (!id) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(settingsText);
+    } catch {
+      setSettingsError("Settings must be valid JSON.");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setSettingsError("Settings must be a JSON object.");
+      return;
+    }
+    setSettingsError(null);
+    setSettingsSaving(true);
+    try {
+      await adminService.updateInstitutionSettings(id, parsed as Record<string, unknown>);
+      toast({ title: "Institution settings saved" });
+      void load();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Failed to save settings", description: extractAdminError(err) });
+    } finally {
+      setSettingsSaving(false);
     }
   };
 
@@ -276,8 +379,9 @@ export default function AdminInstitutionDetails() {
       <Tabs defaultValue="admins" className="space-y-4">
         <TabsList>
           <TabsTrigger value="admins">Administrators ({institution.admins.length})</TabsTrigger>
-          <TabsTrigger value="users">Users ({users.length})</TabsTrigger>
-          <TabsTrigger value="classrooms">Classrooms ({institution.classrooms.length})</TabsTrigger>
+          <TabsTrigger value="users">Users ({usersTotal})</TabsTrigger>
+          <TabsTrigger value="classrooms">Classrooms ({classroomsTotal})</TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
 
         <TabsContent value="admins">
@@ -323,11 +427,42 @@ export default function AdminInstitutionDetails() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="users">
+        <TabsContent value="users" className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search members..."
+                value={userSearch}
+                onChange={(e) => {
+                  setUsersPage(1);
+                  setUserSearch(e.target.value);
+                }}
+                className="pl-9"
+              />
+            </div>
+            <Select
+              value={userRoleFilter}
+              onValueChange={(value) => {
+                setUsersPage(1);
+                setUserRoleFilter(value);
+              }}
+            >
+              <SelectTrigger className="w-44">
+                <SelectValue placeholder="All roles" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All roles</SelectItem>
+                <SelectItem value="InstitutionAdmin">InstitutionAdmin</SelectItem>
+                <SelectItem value="Teacher">Teacher</SelectItem>
+                <SelectItem value="Student">Student</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <Card className="rounded-2xl overflow-hidden">
             <CardContent className="p-0">
               {users.length === 0 ? (
-                <p className="p-8 text-center text-sm text-muted-foreground">No users assigned to this institution.</p>
+                <p className="p-8 text-center text-sm text-muted-foreground">No users match this filter.</p>
               ) : (
                 <Table>
                   <TableHeader>
@@ -356,13 +491,45 @@ export default function AdminInstitutionDetails() {
               )}
             </CardContent>
           </Card>
+          {Math.ceil(usersTotal / pageLimit) > 1 && (
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <span>
+                Page {usersPage} of {Math.max(Math.ceil(usersTotal / pageLimit), 1)} ({usersTotal} total)
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={usersPage <= 1} onClick={() => setUsersPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={usersPage >= Math.ceil(usersTotal / pageLimit)}
+                  onClick={() => setUsersPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </TabsContent>
 
-        <TabsContent value="classrooms">
+        <TabsContent value="classrooms" className="space-y-3">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search classrooms..."
+              value={classroomSearch}
+              onChange={(e) => {
+                setClassroomsPage(1);
+                setClassroomSearch(e.target.value);
+              }}
+              className="pl-9"
+            />
+          </div>
           <Card className="rounded-2xl overflow-hidden">
             <CardContent className="p-0">
-              {institution.classrooms.length === 0 ? (
-                <p className="p-8 text-center text-sm text-muted-foreground">No classrooms linked to this institution.</p>
+              {classrooms.length === 0 ? (
+                <p className="p-8 text-center text-sm text-muted-foreground">No classrooms match this filter.</p>
               ) : (
                 <Table>
                   <TableHeader>
@@ -374,7 +541,7 @@ export default function AdminInstitutionDetails() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {institution.classrooms.map((c) => (
+                    {classrooms.map((c) => (
                       <TableRow key={c.id}>
                         <TableCell className="font-medium">{c.name}</TableCell>
                         <TableCell className="text-muted-foreground">{c.teacher?.name || "—"}</TableCell>
@@ -385,6 +552,52 @@ export default function AdminInstitutionDetails() {
                   </TableBody>
                 </Table>
               )}
+            </CardContent>
+          </Card>
+          {Math.ceil(classroomsTotal / pageLimit) > 1 && (
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <span>
+                Page {classroomsPage} of {Math.max(Math.ceil(classroomsTotal / pageLimit), 1)} ({classroomsTotal} total)
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={classroomsPage <= 1} onClick={() => setClassroomsPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={classroomsPage >= Math.ceil(classroomsTotal / pageLimit)}
+                  onClick={() => setClassroomsPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="settings">
+          <Card className="rounded-2xl">
+            <CardHeader>
+              <CardTitle>Institution Settings (JSON)</CardTitle>
+              <CardDescription>Configure institution-scoped metadata and policy flags.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Textarea
+                rows={10}
+                className="font-mono text-xs"
+                value={settingsText}
+                onChange={(e) => {
+                  setSettingsText(e.target.value);
+                  if (settingsError) setSettingsError(null);
+                }}
+              />
+              {settingsError && <p className="text-xs text-destructive">{settingsError}</p>}
+              <div className="flex justify-end">
+                <Button disabled={settingsSaving} onClick={() => void handleSaveSettings()}>
+                  {settingsSaving ? "Saving..." : "Save Settings"}
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -519,14 +732,37 @@ export default function AdminInstitutionDetails() {
       </AlertDialog>
 
       {/* Remove Admin Confirmation */}
-      <AlertDialog open={!!removeAdminTarget} onOpenChange={(open) => !open && setRemoveAdminTarget(null)}>
+      <AlertDialog
+        open={!!removeAdminTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRemoveAdminTarget(null);
+            setRemoveTargetRole("Teacher");
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove Institution Admin?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removeAdminTarget?.name} ({removeAdminTarget?.email}) will be demoted to Teacher and signed out of active sessions.
+              {removeAdminTarget?.name} ({removeAdminTarget?.email}) will be reassigned to the selected role and signed out of active sessions.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Label>Reassign to role</Label>
+            <Select
+              value={removeTargetRole}
+              onValueChange={(value) => setRemoveTargetRole(value as "Teacher" | "Student")}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Teacher">Teacher</SelectItem>
+                <SelectItem value="Student">Student</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={handleRemoveAdmin}>Remove</AlertDialogAction>

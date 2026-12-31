@@ -9,6 +9,7 @@ import {
     UploadedFile,
     Get,
     Param,
+    ParseUUIDPipe,
     Query,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
@@ -16,18 +17,22 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiParam, ApiQuery, ApiResponse } 
 import { DoubtsService } from './doubts.service';
 import { CreateDoubtDto } from './dto/create-doubt.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
+import { Role } from '../users/entities/role.enum';
 import { User } from '../users/entities/user.entity';
 import { Doubts } from './doubts.entity';
 import { AddMessageDto } from './dto/add-message.dto';
 import { IDoubtClearMessages } from './doubts.interface';
 
 @Controller('doubts')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class DoubtsController {
     constructor(private readonly doubtsService: DoubtsService) { }
 
     @Post()
+    @Roles(Role.Student)
     @UseInterceptors(FilesInterceptor('files', 10, {
         limits: { fileSize: 100 * 1024 * 1024 }, // 10 files, 100MB per file
     }))
@@ -95,7 +100,7 @@ export class DoubtsController {
     @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Number of items per page' })
     @ApiResponse({ status: 200, description: 'List of doubts for the classroom.', type: [Doubts] })
     async getDoubtsByClassroomId(
-        @Param('classroomId') classroomId: string,
+        @Param('classroomId', new ParseUUIDPipe()) classroomId: string,
         @Request() req: { user: User },
         @Query('page') page?: number,
         @Query('limit') limit?: number,
@@ -111,7 +116,7 @@ export class DoubtsController {
     @Get('messages/:doubtId')
     @ApiResponse({ status: 200, description: 'List of messages for the doubt.' })
     async getDoubtMessages(
-        @Param('doubtId') doubtId: string,
+        @Param('doubtId', new ParseUUIDPipe()) doubtId: string,
         @Request() req: { user: User },
     ): Promise<IDoubtClearMessages[]> {
         return this.doubtsService.getDoubtMessages(doubtId, req.user);

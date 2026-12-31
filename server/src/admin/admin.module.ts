@@ -11,6 +11,8 @@ import { AuditLog } from 'src/audit/entities/audit-log.entity';
 import { UsersModule } from 'src/users/users.module';
 import { AuthModule } from 'src/auth/auth.module';
 import { EmailModule } from 'src/email/email.module';
+import { ClassroomsModule } from 'src/classrooms/classrooms.module';
+import { LiveSessionModule } from 'src/live-session/live-session.module';
 import { AppService } from 'src/app.service';
 import { AdminController, AdminPublicSettingsController } from './admin.controller';
 import { InstitutionScopeController } from './institution-scope.controller';
@@ -35,6 +37,8 @@ import { AdminAuthLogsService } from './admin-auth-logs.service';
     UsersModule,
     AuthModule,
     EmailModule,
+    ClassroomsModule,
+    LiveSessionModule,
   ],
   controllers: [
     AdminPublicSettingsController,

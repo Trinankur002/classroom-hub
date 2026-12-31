@@ -293,4 +293,32 @@ export class FileService {
             throw new Error("Failed to delete all files due to an internal error.");
         }
     }
+
+    async deleteKeysBestEffort(keys: string[]): Promise<void> {
+        const uniqueKeys = Array.from(new Set(keys.filter(Boolean)));
+        if (!uniqueKeys.length) {
+            return;
+        }
+
+        let gcsBucket: ReturnType<typeof getBucket>;
+        try {
+            gcsBucket = getBucket();
+        } catch (err) {
+            this.logger.warn(
+                `Skipping GCS blob cleanup (bucket unavailable): ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+        }
+
+        const results = await Promise.allSettled(
+            uniqueKeys.map((key) => gcsBucket.file(key).delete({ ignoreNotFound: true })),
+        );
+
+        const failed = results.filter((r) => r.status === 'rejected').length;
+        if (failed > 0) {
+            this.logger.warn(
+                `GCS best-effort cleanup completed with ${failed}/${uniqueKeys.length} failure(s).`,
+            );
+        }
+    }
 }

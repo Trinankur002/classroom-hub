@@ -307,11 +307,24 @@ class AdminService {
     return res.data;
   }
 
+  async updateMyInstitutionUser(
+    userId: string,
+    payload: { name?: string; role?: "Teacher" | "Student"; reason?: string },
+  ): Promise<AdminUser> {
+    const res = await api.patch<AdminUser>(`/institution/users/${userId}`, payload);
+    return res.data;
+  }
+
   async updateMyInstitutionUserStatus(
     userId: string,
     payload: { isActive: boolean; reason?: string },
   ): Promise<AdminUser> {
     const res = await api.patch<AdminUser>(`/institution/users/${userId}/status`, payload);
+    return res.data;
+  }
+
+  async deleteMyInstitutionClassroom(classroomId: string): Promise<{ success: boolean }> {
+    const res = await api.delete<{ success: boolean }>(`/institution/classrooms/${classroomId}`);
     return res.data;
   }
 
@@ -359,6 +372,16 @@ class AdminService {
 
   async getUser(id: string): Promise<AdminUserDetail> {
     const res = await api.get<AdminUserDetail>(`/admin/users/${id}`);
+    return res.data;
+  }
+
+  async getUserAuditLogs(
+    id: string,
+    params?: { page?: number; limit?: number },
+  ): Promise<PaginatedResponse<AuditLogItem>> {
+    const res = await api.get<PaginatedResponse<AuditLogItem>>(`/admin/users/${id}/audit-logs`, {
+      params: { page: params?.page ?? 1, limit: params?.limit ?? 20 },
+    });
     return res.data;
   }
 

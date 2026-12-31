@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Building2, Plus, RefreshCw, Users } from "lucide-react";
+import { Building2, Edit2, Plus, RefreshCw, Search, Trash2, Users } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,16 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -42,8 +52,23 @@ export default function InstitutionPortal() {
   const { toast } = useToast();
   const [institution, setInstitution] = useState<AdminInstitutionDetail | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersPage, setUsersPage] = useState(1);
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("all");
+
   const [classrooms, setClassrooms] = useState<AdminClassroomItem[]>([]);
+  const [classroomsTotal, setClassroomsTotal] = useState(0);
+  const [classroomsPage, setClassroomsPage] = useState(1);
+  const [classroomSearch, setClassroomSearch] = useState("");
+
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditPage, setAuditPage] = useState(1);
+
+  const pageLimit = 20;
+  const auditLimit = 25;
+
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({
@@ -53,19 +78,20 @@ export default function InstitutionPortal() {
     role: "Student" as "Teacher" | "Student",
   });
 
-  const load = useCallback(async () => {
+  const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    role: "Student" as "Teacher" | "Student",
+    reason: "",
+  });
+
+  const [deleteClassroomTarget, setDeleteClassroomTarget] = useState<AdminClassroomItem | null>(null);
+
+  const loadInstitution = useCallback(async () => {
     setLoading(true);
     try {
-      const [inst, userPage, classPage, logPage] = await Promise.all([
-        adminService.getMyInstitution(),
-        adminService.listMyInstitutionUsers({ page: 1, limit: 50 }),
-        adminService.listMyInstitutionClassrooms({ page: 1, limit: 50 }),
-        adminService.listMyInstitutionAuditLogs({ page: 1, limit: 25 }),
-      ]);
+      const inst = await adminService.getMyInstitution();
       setInstitution(inst);
-      setUsers(userPage.items);
-      setClassrooms(classPage.items);
-      setAuditLogs(logPage.items);
     } catch (err) {
       toast({
         variant: "destructive",
@@ -77,9 +103,88 @@ export default function InstitutionPortal() {
     }
   }, [toast]);
 
+  const loadUsers = useCallback(async () => {
+    try {
+      const userPage = await adminService.listMyInstitutionUsers({
+        search: userSearch.trim() || undefined,
+        role: userRoleFilter === "all" ? undefined : userRoleFilter,
+        page: usersPage,
+        limit: pageLimit,
+      });
+      setUsers(userPage.items);
+      setUsersTotal(userPage.total);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load members",
+        description: extractAdminError(err),
+      });
+    }
+  }, [toast, userRoleFilter, userSearch, usersPage]);
+
+  const loadClassrooms = useCallback(async () => {
+    try {
+      const classPage = await adminService.listMyInstitutionClassrooms({
+        search: classroomSearch.trim() || undefined,
+        page: classroomsPage,
+        limit: pageLimit,
+      });
+      setClassrooms(classPage.items);
+      setClassroomsTotal(classPage.total);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load classrooms",
+        description: extractAdminError(err),
+      });
+    }
+  }, [classroomSearch, classroomsPage, toast]);
+
+  const loadAuditLogs = useCallback(async () => {
+    try {
+      const logPage = await adminService.listMyInstitutionAuditLogs({
+        page: auditPage,
+        limit: auditLimit,
+      });
+      setAuditLogs(logPage.items);
+      setAuditTotal(logPage.total);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load audit logs",
+        description: extractAdminError(err),
+      });
+    }
+  }, [auditPage, toast]);
+
+  const loadAll = useCallback(() => {
+    void loadInstitution();
+    void loadUsers();
+    void loadClassrooms();
+    void loadAuditLogs();
+  }, [loadAuditLogs, loadClassrooms, loadInstitution, loadUsers]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadInstitution();
+  }, [loadInstitution]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadUsers();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [loadUsers]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadClassrooms();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [loadClassrooms]);
+
+  useEffect(() => {
+    void loadAuditLogs();
+  }, [loadAuditLogs]);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,11 +193,41 @@ export default function InstitutionPortal() {
       toast({ title: "Member added", description: `${form.email} created as ${form.role}.` });
       setCreateOpen(false);
       setForm({ name: "", email: "", password: "", role: "Student" });
-      void load();
+      loadAll();
     } catch (err) {
       toast({
         variant: "destructive",
         title: "Failed to create member",
+        description: extractAdminError(err),
+      });
+    }
+  };
+
+  const openEditMember = (user: AdminUser) => {
+    setEditTarget(user);
+    setEditForm({
+      name: user.name,
+      role: user.role === "Teacher" ? "Teacher" : "Student",
+      reason: "",
+    });
+  };
+
+  const handleSaveEditMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    try {
+      await adminService.updateMyInstitutionUser(editTarget.id, {
+        name: editForm.name.trim(),
+        role: editForm.role,
+        reason: editForm.reason.trim() || undefined,
+      });
+      toast({ title: "Member updated" });
+      setEditTarget(null);
+      loadAll();
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to update member",
         description: extractAdminError(err),
       });
     }
@@ -104,11 +239,27 @@ export default function InstitutionPortal() {
         isActive: !user.isActive,
       });
       toast({ title: user.isActive ? "Member deactivated" : "Member reactivated" });
-      void load();
+      loadAll();
     } catch (err) {
       toast({
         variant: "destructive",
         title: "Failed to update status",
+        description: extractAdminError(err),
+      });
+    }
+  };
+
+  const handleDeleteClassroom = async () => {
+    if (!deleteClassroomTarget) return;
+    try {
+      await adminService.deleteMyInstitutionClassroom(deleteClassroomTarget.id);
+      toast({ title: "Classroom deleted", description: deleteClassroomTarget.name });
+      setDeleteClassroomTarget(null);
+      loadAll();
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to delete classroom",
         description: extractAdminError(err),
       });
     }
@@ -139,7 +290,7 @@ export default function InstitutionPortal() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="icon" onClick={() => void load()}>
+          <Button variant="outline" size="icon" onClick={loadAll}>
             <RefreshCw className="h-4 w-4" />
           </Button>
           <Button className="gap-2" onClick={() => setCreateOpen(true)}>
@@ -182,18 +333,48 @@ export default function InstitutionPortal() {
 
       <Tabs defaultValue="users" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="users">Members ({users.length})</TabsTrigger>
-          <TabsTrigger value="classrooms">Classrooms ({classrooms.length})</TabsTrigger>
-          <TabsTrigger value="logs">Audit Logs ({auditLogs.length})</TabsTrigger>
+          <TabsTrigger value="users">Members ({usersTotal})</TabsTrigger>
+          <TabsTrigger value="classrooms">Classrooms ({classroomsTotal})</TabsTrigger>
+          <TabsTrigger value="logs">Audit Logs ({auditTotal})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="users">
+        <TabsContent value="users" className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search members..."
+                value={userSearch}
+                onChange={(e) => {
+                  setUsersPage(1);
+                  setUserSearch(e.target.value);
+                }}
+                className="pl-9"
+              />
+            </div>
+            <Select
+              value={userRoleFilter}
+              onValueChange={(value) => {
+                setUsersPage(1);
+                setUserRoleFilter(value);
+              }}
+            >
+              <SelectTrigger className="w-44">
+                <SelectValue placeholder="All roles" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All roles</SelectItem>
+                <SelectItem value="Teacher">Teacher</SelectItem>
+                <SelectItem value="Student">Student</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <Card className="rounded-2xl overflow-hidden">
             <CardContent className="p-0">
               {users.length === 0 ? (
                 <div className="p-8 text-center text-muted-foreground">
                   <Users className="mx-auto h-8 w-8 mb-2" />
-                  No members in your institution yet.
+                  No members match this filter.
                 </div>
               ) : (
                 <Table>
@@ -220,13 +401,18 @@ export default function InstitutionPortal() {
                         </TableCell>
                         <TableCell className="text-right">
                           {(u.role === "Teacher" || u.role === "Student") && (
-                            <Button
-                              variant={u.isActive ? "destructive" : "default"}
-                              size="sm"
-                              onClick={() => void handleToggleStatus(u)}
-                            >
-                              {u.isActive ? "Deactivate" : "Activate"}
-                            </Button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button variant="outline" size="sm" onClick={() => openEditMember(u)}>
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                variant={u.isActive ? "destructive" : "default"}
+                                size="sm"
+                                onClick={() => void handleToggleStatus(u)}
+                              >
+                                {u.isActive ? "Deactivate" : "Activate"}
+                              </Button>
+                            </div>
                           )}
                         </TableCell>
                       </TableRow>
@@ -236,13 +422,45 @@ export default function InstitutionPortal() {
               )}
             </CardContent>
           </Card>
+          {Math.ceil(usersTotal / pageLimit) > 1 && (
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <span>
+                Page {usersPage} of {Math.max(Math.ceil(usersTotal / pageLimit), 1)} ({usersTotal} total)
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={usersPage <= 1} onClick={() => setUsersPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={usersPage >= Math.ceil(usersTotal / pageLimit)}
+                  onClick={() => setUsersPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </TabsContent>
 
-        <TabsContent value="classrooms">
+        <TabsContent value="classrooms" className="space-y-3">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search classrooms..."
+              value={classroomSearch}
+              onChange={(e) => {
+                setClassroomsPage(1);
+                setClassroomSearch(e.target.value);
+              }}
+              className="pl-9"
+            />
+          </div>
           <Card className="rounded-2xl overflow-hidden">
             <CardContent className="p-0">
               {classrooms.length === 0 ? (
-                <p className="p-8 text-center text-sm text-muted-foreground">No classrooms created yet.</p>
+                <p className="p-8 text-center text-sm text-muted-foreground">No classrooms match this filter.</p>
               ) : (
                 <Table>
                   <TableHeader>
@@ -251,6 +469,7 @@ export default function InstitutionPortal() {
                       <TableHead>Teacher</TableHead>
                       <TableHead>Join Code</TableHead>
                       <TableHead className="text-right">Students</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -260,6 +479,17 @@ export default function InstitutionPortal() {
                         <TableCell className="text-muted-foreground">{c.teacher?.name || "—"}</TableCell>
                         <TableCell className="font-mono text-xs">{c.joinCode}</TableCell>
                         <TableCell className="text-right">{c.studentCount}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => setDeleteClassroomTarget(c)}
+                            aria-label={`Delete classroom ${c.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -267,9 +497,29 @@ export default function InstitutionPortal() {
               )}
             </CardContent>
           </Card>
+          {Math.ceil(classroomsTotal / pageLimit) > 1 && (
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <span>
+                Page {classroomsPage} of {Math.max(Math.ceil(classroomsTotal / pageLimit), 1)} ({classroomsTotal} total)
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={classroomsPage <= 1} onClick={() => setClassroomsPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={classroomsPage >= Math.ceil(classroomsTotal / pageLimit)}
+                  onClick={() => setClassroomsPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </TabsContent>
 
-        <TabsContent value="logs">
+        <TabsContent value="logs" className="space-y-3">
           <Card className="rounded-2xl">
             <CardHeader>
               <CardTitle>Institution Audit History</CardTitle>
@@ -291,6 +541,26 @@ export default function InstitutionPortal() {
               )}
             </CardContent>
           </Card>
+          {Math.ceil(auditTotal / auditLimit) > 1 && (
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <span>
+                Page {auditPage} of {Math.max(Math.ceil(auditTotal / auditLimit), 1)} ({auditTotal} total)
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={auditPage >= Math.ceil(auditTotal / auditLimit)}
+                  onClick={() => setAuditPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </TabsContent>
       </Tabs>
 
@@ -329,6 +599,66 @@ export default function InstitutionPortal() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Institution Member</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveEditMember} className="space-y-4">
+            <div className="space-y-2">
+              <Label>Name *</Label>
+              <Input
+                value={editForm.name}
+                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Role</Label>
+              <Select
+                value={editForm.role}
+                onValueChange={(v) => setEditForm((f) => ({ ...f, role: v as "Teacher" | "Student" }))}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Student">Student</SelectItem>
+                  <SelectItem value="Teacher">Teacher</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Reason (optional)</Label>
+              <Input
+                value={editForm.reason}
+                onChange={(e) => setEditForm((f) => ({ ...f, reason: e.target.value }))}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>Cancel</Button>
+              <Button type="submit">Save Changes</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={!!deleteClassroomTarget}
+        onOpenChange={(open) => !open && setDeleteClassroomTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete classroom?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes "{deleteClassroomTarget?.name}" and its associated announcements, files, and memberships.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleDeleteClassroom()}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

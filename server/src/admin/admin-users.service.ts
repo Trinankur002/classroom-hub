@@ -20,6 +20,9 @@ import { UsersService } from 'src/users/users.service';
 import { AuthService } from 'src/auth/auth.service';
 import { SessionService } from 'src/auth/session.service';
 import { AuditActorContext } from 'src/platform/platform-settings.service';
+import { ClassroomsService } from 'src/classrooms/classrooms.service';
+import { LivekitService } from 'src/live-session/services/livekit.service';
+import { LiveSession } from 'src/live-session/entities/live-session.entity';
 import {
   CreateAdminUserDto,
   ListUsersQueryDto,
@@ -84,7 +87,29 @@ export class AdminUsersService {
     private readonly authService: AuthService,
     private readonly auditLogService: AuditLogService,
     @Optional() private readonly sessionService?: SessionService,
+    @Optional() private readonly classroomsService?: ClassroomsService,
+    @Optional() private readonly livekitService?: LivekitService,
+    @Optional()
+    @InjectRepository(LiveSession)
+    private readonly liveSessionRepo?: Repository<LiveSession>,
   ) {}
+
+  private async kickFromActiveLiveSessions(userId: string): Promise<void> {
+    if (!this.livekitService || !this.liveSessionRepo) {
+      return;
+    }
+    try {
+      const activeSessions = await this.liveSessionRepo.find({
+        where: { isActive: true },
+        select: ['roomName'],
+      });
+      await Promise.allSettled(
+        activeSessions.map((s) => this.livekitService!.removeParticipant(s.roomName, userId)),
+      );
+    } catch {
+      // Best-effort live room eviction; DB revocation already occurred
+    }
+  }
 
   private async countActiveSuperAdmins(): Promise<number> {
     return this.userRepo.count({
@@ -504,6 +529,7 @@ export class AdminUsersService {
     } else {
       user.tokenVersion = (user.tokenVersion ?? 0) + 1;
       await this.sessionService?.revokeAllForUser(user.id, 'account_deactivated');
+      void this.kickFromActiveLiveSessions(user.id);
     }
 
     const saved = await this.userRepo.save(user);
@@ -548,6 +574,7 @@ export class AdminUsersService {
 
     const saved = await this.userRepo.save(user);
     await this.sessionService?.revokeAllForUser(saved.id, 'account_suspended');
+    void this.kickFromActiveLiveSessions(saved.id);
 
     await this.auditLogService.record({
       ...actor,
@@ -591,6 +618,7 @@ export class AdminUsersService {
 
     const saved = await this.userRepo.save(user);
     await this.sessionService?.revokeAllForUser(saved.id, 'account_archived');
+    void this.kickFromActiveLiveSessions(saved.id);
 
     await this.auditLogService.record({
       ...actor,
@@ -756,7 +784,11 @@ export class AdminUsersService {
     if (!classroom) {
       throw new NotFoundException('Classroom not found in your institution.');
     }
-    await this.classroomRepo.delete(classroom.id);
+    if (this.classroomsService?.deleteClassroomWithCleanup) {
+      await this.classroomsService.deleteClassroomWithCleanup(classroom.id);
+    } else {
+      await this.classroomRepo.delete(classroom.id);
+    }
     await this.auditLogService.record({
       ...actor,
       action: 'INSTITUTION_CLASSROOM_DELETED',

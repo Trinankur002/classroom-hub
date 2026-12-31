@@ -154,7 +154,7 @@ export class ClassroomsService {
       actorId: student.id,
       classroomId: classroom.id,
       targetUserId: student.id,
-    });
+    }).catch((err) => this.logger.warn(`Failed to emit STUDENT_JOINED event: ${err?.message || err}`));
 
     return classroomEntity;
 
@@ -341,14 +341,14 @@ export class ClassroomsService {
             actorId: user.id,
             classroomId: data.classroomId,
             announcementId: savedAnnouncement.id,
-          })
+          }).catch((err) => this.logger.warn(`Failed to emit ASSIGNMENT_CREATED event: ${err?.message || err}`));
         } else if (!savedAnnouncement.isAssignment) {
           this.eventService.createEvent({
             type: EventType.ANNOUNCEMENT_POSTED,
             actorId: user.id,
             classroomId: data.classroomId,
             announcementId: savedAnnouncement.id,
-          })
+          }).catch((err) => this.logger.warn(`Failed to emit ANNOUNCEMENT_POSTED event: ${err?.message || err}`));
         }
 
         // 4. Reload the announcement with relations
@@ -493,7 +493,7 @@ export class ClassroomsService {
           actorId: user.id,
           classroomId: data.classroomId,
           announcementId: savedAnnouncement.id,
-        })
+        }).catch((err) => this.logger.warn(`Failed to emit ASSIGNMENT_CREATED event: ${err?.message || err}`));
       } else {
         // Covers both Note and General Announcement (when neither isAssignment nor isNote is true)
         this.eventService.createEvent({
@@ -501,7 +501,7 @@ export class ClassroomsService {
           actorId: user.id,
           classroomId: data.classroomId,
           announcementId: savedAnnouncement.id,
-        })
+        }).catch((err) => this.logger.warn(`Failed to emit ANNOUNCEMENT_POSTED event: ${err?.message || err}`));
       }
 
       if (!finalAnnouncement) {
@@ -789,7 +789,7 @@ export class ClassroomsService {
         classroomId: announcement.classroomId,
         announcementId: announcement.id,
         metadata: { newComment }
-      })
+      }).catch((err) => this.logger.warn(`Failed to emit MENTION event: ${err?.message || err}`));
     }
     if (!announcement.comments) {
       announcement.comments = [];
@@ -941,7 +941,7 @@ export class ClassroomsService {
       actorId: user.id,
       classroomId: classroom.id,
       targetUserId: studentId,
-    })
+    }).catch((err) => this.logger.warn(`Failed to emit STUDENT_REMOVED event: ${err?.message || err}`));
 
     await this.chatService.removeParticipantFromClassroomChat(
       classroom.id,
@@ -965,11 +965,10 @@ export class ClassroomsService {
       type: EventType.STUDENT_LEFT,
       actorId: user.id,
       classroomId: classroomId,
-    })
+    }).catch((err) => this.logger.warn(`Failed to emit STUDENT_LEFT event: ${err?.message || err}`));
     return;
   }
 
-  // Add the database transaction decorator to your method
   async deleteClassroom(classroomId: string, user: User): Promise<void> {
     if (user.role !== Role.Teacher) {
       throw new ForbiddenException('You are not a Teacher');
@@ -982,25 +981,87 @@ export class ClassroomsService {
       throw new NotFoundException('Classroom not found or you are not the teacher.');
     }
 
+    await this.deleteClassroomWithCleanup(classroomId);
+  }
+
+  /**
+   * Transactional classroom deletion that collects linked GCS object keys before
+   * deleting database rows, then removes GCS objects best-effort after commit.
+   */
+  async deleteClassroomWithCleanup(classroomId: string): Promise<void> {
+    let gcsKeys: string[] = [];
+
     try {
-      const announcements = await this.classroomAnnouncementsRepository.find({
-        where: { classroomId: classroom.id },
-        select: ['id'],
-      });
+      const manager = this.classroomsRepository.manager;
+      if (manager?.transaction) {
+        gcsKeys = await manager.transaction(async (tx) => {
+          const rows = (await tx.query(
+            `SELECT DISTINCT f.key
+             FROM files f
+             LEFT JOIN classroom_announcements ca ON ca.id = f."announcementId"
+             LEFT JOIN assignments a ON a.id = f."assignmentId"
+             LEFT JOIN classroom_announcements aca ON aca.id = a."announcementId"
+             LEFT JOIN doubts d ON d.id = f."doubtId"
+             LEFT JOIN messages m ON m.id = f."messageId"
+             LEFT JOIN chat_rooms cr ON cr.id = m."roomId"
+             WHERE f."classroomId" = $1
+                OR ca."classroomId" = $1
+                OR aca."classroomId" = $1
+                OR d."classroomId" = $1
+                OR cr."classroomId" = $1`,
+            [classroomId],
+          )) as Array<{ key?: string }>;
 
-      for (const announcement of announcements) {
-        await this.eventService.deleteEventsForAnnouncement(announcement.id);
+          const keys = (Array.isArray(rows) ? rows : [])
+            .map((row) => row?.key)
+            .filter((k): k is string => Boolean(k));
+
+          // Clean up explicit references before deleting classroom (remaining child tables cascade)
+          await tx.query(
+            `DELETE FROM events
+             WHERE "classroomId" = $1
+                OR "announcementId" IN (SELECT id FROM classroom_announcements WHERE "classroomId" = $1)`,
+            [classroomId],
+          );
+          await tx.query(
+            `DELETE FROM files
+             WHERE "classroomId" = $1
+                OR "announcementId" IN (SELECT id FROM classroom_announcements WHERE "classroomId" = $1)`,
+            [classroomId],
+          );
+          await tx.delete(ClassroomAnnouncement, { classroomId });
+          await tx.delete(StudentClassroom, { classroomId });
+          await tx.delete(Classroom, { id: classroomId });
+
+          return keys;
+        });
+      } else {
+        // Fallback path for lightweight unit-test mocks without EntityManager.transaction
+        const announcements = await this.classroomAnnouncementsRepository.find({
+          where: { classroomId },
+          select: ['id'],
+        });
+
+        for (const announcement of announcements) {
+          await this.eventService.deleteEventsForAnnouncement(announcement.id);
+        }
+
+        await this.eventService.deleteEventsForClassroom(classroomId);
+        await this.classroomAnnouncementsRepository.delete({ classroomId });
+        await this.studentClassroomsRepository.delete({ classroomId });
+        await this.classroomsRepository.delete(classroomId);
       }
-
-      await this.eventService.deleteEventsForClassroom(classroom.id);
-      await this.classroomAnnouncementsRepository.delete({ classroomId: classroom.id });
-      await this.studentClassroomsRepository.delete({ classroomId: classroom.id });
-      await this.classroomsRepository.delete(classroomId);
     } catch (error) {
-      this.logger.error(`Failed to delete classroom ${classroomId}`, error instanceof Error ? error.stack : String(error));
+      this.logger.error(
+        `Failed to delete classroom ${classroomId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
       throw error;
     }
 
+    if (gcsKeys.length > 0 && this.fileService.deleteKeysBestEffort) {
+      await this.fileService.deleteKeysBestEffort(gcsKeys);
+    }
   }
 
   async getStudentIds(classroomId: string): Promise<string[]> {

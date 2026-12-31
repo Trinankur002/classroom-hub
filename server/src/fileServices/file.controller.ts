@@ -7,6 +7,7 @@ import {
     Request,
     Get,
     Param,
+    ParseUUIDPipe,
     Delete,
     Body
 } from "@nestjs/common";
@@ -64,7 +65,7 @@ export class FileController {
     @ApiOperation({ summary: "Get a file's metadata + signed URL" })
     @ApiResponse({ status: 200, description: "File found and signed URL returned" })
     @ApiResponse({ status: 404, description: "File not found" })
-    async getFile(@Param("id") id: string, @Request() req) {
+    async getFile(@Param("id", new ParseUUIDPipe()) id: string, @Request() req) {
         return this.fileService.getFile(id, req.user);
     }
 

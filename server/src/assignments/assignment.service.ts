@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
+import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { Assignment, AssignmentGradeHistoryEntry, AssignmentSubmissionStatus } from "./assignment.entity";
 import { In, LessThan, Repository } from "typeorm";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -18,6 +18,8 @@ import { EventType } from "src/event/event.interface";
 
 @Injectable()
 export class AssignmentService {
+    private readonly logger = new Logger(AssignmentService.name);
+
     constructor(
         @InjectRepository(Assignment)
         private assignmentRepository: Repository<Assignment>,
@@ -143,7 +145,7 @@ export class AssignmentService {
                 actorId: user.id,
                 announcementId: announcement.id,
                 classroomId: announcement.classroomId,
-            })
+            }).catch((err) => this.logger.warn(`Failed to emit ASSIGNMENT_SUBMITTED event: ${err?.message || err}`));
 
             return await manager.save(assignment);
         });
@@ -488,7 +490,7 @@ export class AssignmentService {
             targetUserId: assignment.studentId,
             assignmentId: updated.id,
             announcementId: assignment.announcementId,
-        });
+        }).catch((err) => this.logger.warn(`Failed to emit ASSIGNMENT_GRADED event: ${err?.message || err}`));
 
         return updated;
     }

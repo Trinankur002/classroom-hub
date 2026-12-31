@@ -1,12 +1,24 @@
 import * as bcrypt from 'bcrypt';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { Role } from '../users/entities/role.enum';
+import { UserStatus } from '../users/entities/user.entity';
+import { InstitutionStatus } from '../institutions/entities/institution.entity';
+import { AuthEventType } from './entities/auth-event.entity';
 
 describe('AuthService (Phase A security invariants)', () => {
-  const buildService = () => {
+  const buildService = (opts?: {
+    platformSettingsService?: any;
+    sessionService?: any;
+    authEventsService?: any;
+  }) => {
     const usersService = {
+      findById: jest.fn(),
       findByEmail: jest.fn(),
+      findByEmailWithInstitution: jest.fn(),
+      recordFailedLogin: jest.fn().mockResolvedValue({ attempts: 1, lockedUntil: null }),
+      resetFailedLogins: jest.fn().mockResolvedValue(undefined),
+      updateLastLogin: jest.fn().mockResolvedValue(undefined),
       create: jest.fn(),
       changePassword: jest.fn(),
       setPasswordById: jest.fn(),
@@ -24,6 +36,7 @@ describe('AuthService (Phase A security invariants)', () => {
       query: jest.fn(),
       create: jest.fn((x) => x),
       save: jest.fn(),
+      manager: undefined as any,
     };
 
     const service = new AuthService(
@@ -31,6 +44,9 @@ describe('AuthService (Phase A security invariants)', () => {
       jwtService as any,
       emailService as any,
       otpRepo as any,
+      opts?.platformSettingsService,
+      opts?.sessionService,
+      opts?.authEventsService,
     );
     return { service, usersService, jwtService, otpRepo };
   };
@@ -138,11 +154,204 @@ describe('AuthService (Phase A security invariants)', () => {
 
   it('normalizes email on login', async () => {
     const { service, usersService } = buildService();
-    usersService.findByEmail.mockResolvedValue(null);
+    usersService.findByEmailWithInstitution.mockResolvedValue(null);
 
     await expect(
       service.login({ email: '  Bob@Example.COM ', password: 'Password123' }),
     ).rejects.toThrow(UnauthorizedException);
-    expect(usersService.findByEmail).toHaveBeenCalledWith('bob@example.com');
+    expect(usersService.findByEmailWithInstitution).toHaveBeenCalledWith('bob@example.com');
+  });
+
+  it('blocks login for inactive, suspended, inactive institution, and maintenance mode accounts', async () => {
+    const passwordHash = await bcrypt.hash('Password123', 4);
+    const authEventsService = { record: jest.fn().mockResolvedValue(undefined) };
+    const platformSettingsService = {
+      getPublic: jest.fn().mockResolvedValue({
+        maintenanceMode: false,
+        maintenanceMessage: 'Down for maintenance',
+        requireEmailVerification: false,
+      }),
+    };
+    const { service, usersService } = buildService({ authEventsService, platformSettingsService });
+
+    // Inactive account
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u1',
+      email: 'u1@example.com',
+      password: passwordHash,
+      role: Role.Student,
+      isActive: false,
+      status: UserStatus.INACTIVE,
+    });
+    await expect(service.login({ email: 'u1@example.com', password: 'Password123' })).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    // Suspended account
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u2',
+      email: 'u2@example.com',
+      password: passwordHash,
+      role: Role.Student,
+      isActive: false,
+      status: UserStatus.SUSPENDED,
+      suspendedReason: 'Policy violation',
+    });
+    await expect(service.login({ email: 'u2@example.com', password: 'Password123' })).rejects.toThrow(
+      /Policy violation/,
+    );
+
+    // Inactive institution
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u3',
+      email: 'u3@example.com',
+      password: passwordHash,
+      role: Role.Teacher,
+      isActive: true,
+      status: UserStatus.ACTIVE,
+      institutionId: 'inst-1',
+      institution: { id: 'inst-1', status: InstitutionStatus.SUSPENDED },
+    });
+    await expect(service.login({ email: 'u3@example.com', password: 'Password123' })).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    // Maintenance mode blocks non-SuperAdmin
+    platformSettingsService.getPublic.mockResolvedValueOnce({
+      maintenanceMode: true,
+      maintenanceMessage: 'Maintenance window',
+      requireEmailVerification: false,
+    });
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u4',
+      email: 'u4@example.com',
+      password: passwordHash,
+      role: Role.Student,
+      isActive: true,
+      status: UserStatus.ACTIVE,
+    });
+    await expect(service.login({ email: 'u4@example.com', password: 'Password123' })).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+
+    expect(authEventsService.record).toHaveBeenCalledWith(
+      expect.objectContaining({ eventType: AuthEventType.LOGIN_FAILURE, success: false }),
+    );
+  });
+
+  it('triggers LOGIN_LOCKED auth event on 5th failed login attempt', async () => {
+    const passwordHash = await bcrypt.hash('CorrectPass123', 4);
+    const authEventsService = { record: jest.fn().mockResolvedValue(undefined) };
+    const { service, usersService } = buildService({ authEventsService });
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u1',
+      email: 'u1@example.com',
+      password: passwordHash,
+      role: Role.Student,
+      isActive: true,
+      status: UserStatus.ACTIVE,
+    });
+    usersService.recordFailedLogin.mockResolvedValueOnce({
+      attempts: 5,
+      lockedUntil: new Date(Date.now() + 60_000),
+    });
+
+    await expect(
+      service.login({ email: 'u1@example.com', password: 'WrongPassword' }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(authEventsService.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        eventType: AuthEventType.LOGIN_LOCKED,
+        reason: 'lockout_triggered',
+      }),
+    );
+  });
+
+  it('records LOGOUT event resolved from refresh-token session when access actor is null', async () => {
+    const authEventsService = { record: jest.fn().mockResolvedValue(undefined) };
+    const sessionService = {
+      findByRefreshToken: jest.fn().mockResolvedValue({
+        id: 'sess-1',
+        userId: 'u1',
+        familyId: 'fam-1',
+      }),
+      revokeFamily: jest.fn().mockResolvedValue(undefined),
+    };
+    const { service, usersService } = buildService({ authEventsService, sessionService });
+    usersService.findById.mockResolvedValue({
+      id: 'u1',
+      email: 'u1@example.com',
+      institutionId: 'inst-1',
+    });
+
+    await service.logout('raw-refresh-token', null, { ipAddress: '127.0.0.1' });
+
+    expect(sessionService.revokeFamily).toHaveBeenCalledWith('fam-1', 'user_logout');
+    expect(authEventsService.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        email: 'u1@example.com',
+        institutionId: 'inst-1',
+        eventType: AuthEventType.LOGOUT,
+        success: true,
+      }),
+    );
+  });
+
+  it('rejects resetPassword for inactive/suspended accounts and rolls back OTP transaction on DB failure', async () => {
+    const otpHash = await bcrypt.hash('123456', 4);
+    const { service, usersService, otpRepo } = buildService();
+
+    // Suspended account rejected before consuming OTP
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u-susp',
+      email: 'susp@example.com',
+      isActive: false,
+      status: UserStatus.SUSPENDED,
+    });
+    await expect(
+      service.resetPassword({
+        email: 'susp@example.com',
+        otp: '123456',
+        newPassword: 'NewPassword123',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Transaction failure propagates (PostgreSQL rolls back OTP consumption atomically)
+    usersService.findByEmailWithInstitution.mockResolvedValueOnce({
+      id: 'u1',
+      email: 'u1@example.com',
+      isActive: true,
+      status: UserStatus.ACTIVE,
+      role: Role.Student,
+    });
+    otpRepo.findOne.mockResolvedValueOnce({
+      id: 'otp-1',
+      userId: 'u1',
+      otpHash,
+      used: false,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const tx = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'otp-1' }])
+        .mockRejectedValueOnce(new Error('DB write failed')),
+    };
+    otpRepo.manager = {
+      transaction: jest.fn(async (fn) => fn(tx)),
+    };
+
+    await expect(
+      service.resetPassword({
+        email: 'u1@example.com',
+        otp: '123456',
+        newPassword: 'NewPassword123',
+      }),
+    ).rejects.toThrow('DB write failed');
+    expect(otpRepo.manager.transaction).toHaveBeenCalledTimes(1);
   });
 });
