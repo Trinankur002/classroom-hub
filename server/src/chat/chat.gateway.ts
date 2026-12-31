@@ -12,16 +12,8 @@ import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { WEBSOCKET_EVENTS } from 'src/common/websocket-events.enum';
-import { UsersService } from 'src/users/users.service';
-import { Role } from 'src/users/entities/role.enum';
-import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
 import { createGatewayCorsOrigin } from 'src/common/cors.config';
-
-interface JwtPayload {
-  sub: string;
-  email: string;
-  tokenVersion?: number;
-}
+import { WsAuthService } from 'src/auth/ws-auth.service';
 
 interface SendMessagePayload {
   roomId: string;
@@ -43,47 +35,20 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   constructor(
     private readonly chatService: ChatService,
-    private readonly jwtService: JwtService,
-    private readonly usersService: UsersService,
+    private readonly wsAuthService: WsAuthService,
   ) { }
 
   async handleConnection(socket: Socket) {
     try {
-      const rawToken = socket.handshake.auth?.token;
-      const token = typeof rawToken === 'string' && rawToken.startsWith('Bearer ')
-        ? rawToken.slice(7)
-        : rawToken;
-
-      if (!token) {
-        this.logger.warn('Unauthorized chat socket connection: missing token');
+      const verified = await this.wsAuthService.authenticateSocket(socket);
+      if (!verified) {
+        this.logger.warn('Rejected unauthorized chat socket connection');
         socket.disconnect(true);
         return;
       }
 
-      const payload = this.jwtService.verify<JwtPayload>(token);
-      if (!payload?.sub) {
-        this.logger.warn('Unauthorized chat socket connection: invalid payload');
-        socket.disconnect(true);
-        return;
-      }
-
-      const user = await this.usersService.findByIdWithInstitution(payload.sub);
-      const currentVersion = user?.tokenVersion ?? 0;
-      const tokenRevoked =
-        (typeof payload.tokenVersion === 'number' && payload.tokenVersion !== currentVersion) ||
-        (payload.tokenVersion === undefined && currentVersion > 0);
-      const institutionSuspended =
-        user?.role !== Role.SuperAdmin &&
-        user?.institution?.status === InstitutionStatus.SUSPENDED;
-
-      if (!user || user.isActive === false || tokenRevoked || institutionSuspended) {
-        this.logger.warn(`Rejected chat socket connection for userId=${payload.sub}`);
-        socket.disconnect(true);
-        return;
-      }
-
-      socket.data.user = payload;
-      this.logger.debug(`Chat socket connected for userId=${payload.sub}`);
+      socket.data.user = verified.payload;
+      this.logger.debug(`Chat socket connected for userId=${verified.user.id}`);
     } catch {
       this.logger.warn('Unauthorized chat socket connection');
       socket.disconnect(true);
@@ -163,12 +128,19 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
-    await this.chatService.assertUserIsChatParticipant(user.sub, payload.roomId);
-    return this.chatService.getChatMessagesPage(payload.roomId, {
-      before: payload.before,
-      beforeMessageId: payload.beforeMessageId,
-      limit: payload.limit,
-    });
+    try {
+      await this.chatService.assertUserIsChatParticipant(user.sub, payload.roomId);
+      return await this.chatService.getChatMessagesPage(payload.roomId, {
+        before: payload.before,
+        beforeMessageId: payload.beforeMessageId,
+        limit: payload.limit,
+      });
+    } catch (error) {
+      socket.emit(WEBSOCKET_EVENTS.CHAT_ERROR, {
+        message: error instanceof Error ? error.message : 'Unable to fetch messages.',
+      });
+      return { messages: [], hasMore: false, nextCursor: null };
+    }
   }
 
   @SubscribeMessage(WEBSOCKET_EVENTS.SEND_MESSAGE)

@@ -196,10 +196,47 @@ export class AssignmentService {
 
         return await this.assignmentRepository.find({
             where: {
-                studentId: user.id ,
+                studentId: user.id,
                 announcement: { classroom: { id: classroomId } },
             },
             relations: ['announcement', 'student', 'files', 'gradedBy'],
+            select: {
+                id: true,
+                announcementId: true,
+                studentId: true,
+                fileUrl: true,
+                grade: true,
+                feedback: true,
+                status: true,
+                isLate: true,
+                isResubmission: true,
+                gradeHistory: true,
+                gradedAt: true,
+                gradedById: true,
+                createdAt: true,
+                updatedAt: true,
+                announcement: {
+                    id: true,
+                    name: true,
+                    description: true,
+                    classroomId: true,
+                    dueDate: true,
+                    totalMarks: true,
+                },
+                student: {
+                    id: true,
+                    name: true,
+                    email: true,
+                    avatarUrl: true,
+                },
+                gradedBy: {
+                    id: true,
+                    name: true,
+                    email: true,
+                    avatarUrl: true,
+                },
+                files: true,
+            },
             order: {
                 createdAt: 'DESC',
             },

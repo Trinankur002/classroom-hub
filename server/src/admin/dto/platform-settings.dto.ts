@@ -24,6 +24,11 @@ export class UpdatePlatformSettingsDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
+  requireEmailVerification?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
   maintenanceMode?: boolean;
 
   @ApiPropertyOptional()

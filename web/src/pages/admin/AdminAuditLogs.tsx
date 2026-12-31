@@ -38,6 +38,10 @@ export default function AdminAuditLogs() {
   const limit = 25;
   const [actionFilter, setActionFilter] = useState("");
   const [resourceFilter, setResourceFilter] = useState("all");
+  const [actorIdFilter, setActorIdFilter] = useState("");
+  const [institutionIdFilter, setInstitutionIdFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<AuditLogItem | null>(null);
 
@@ -47,6 +51,10 @@ export default function AdminAuditLogs() {
       const res = await adminService.listAuditLogs({
         action: actionFilter.trim() || undefined,
         resourceType: resourceFilter === "all" ? undefined : resourceFilter,
+        actorId: actorIdFilter.trim() || undefined,
+        institutionId: institutionIdFilter.trim() || undefined,
+        from: fromDate ? new Date(fromDate).toISOString() : undefined,
+        to: toDate ? new Date(toDate).toISOString() : undefined,
         page,
         limit,
       });
@@ -61,7 +69,7 @@ export default function AdminAuditLogs() {
     } finally {
       setLoading(false);
     }
-  }, [actionFilter, page, resourceFilter, toast]);
+  }, [actionFilter, actorIdFilter, fromDate, institutionIdFilter, page, resourceFilter, toDate, toast]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -86,7 +94,7 @@ export default function AdminAuditLogs() {
         </Button>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <Input
           placeholder="Filter by exact action (e.g. USER_ROLE_CHANGED)"
           value={actionFilter}
@@ -94,7 +102,43 @@ export default function AdminAuditLogs() {
             setPage(1);
             setActionFilter(e.target.value);
           }}
-          className="max-w-sm"
+          className="max-w-xs"
+        />
+        <Input
+          placeholder="Actor UUID..."
+          value={actorIdFilter}
+          onChange={(e) => {
+            setPage(1);
+            setActorIdFilter(e.target.value);
+          }}
+          className="max-w-[200px]"
+        />
+        <Input
+          placeholder="Institution UUID..."
+          value={institutionIdFilter}
+          onChange={(e) => {
+            setPage(1);
+            setInstitutionIdFilter(e.target.value);
+          }}
+          className="max-w-[200px]"
+        />
+        <Input
+          type="date"
+          value={fromDate}
+          onChange={(e) => {
+            setPage(1);
+            setFromDate(e.target.value);
+          }}
+          className="w-40"
+        />
+        <Input
+          type="date"
+          value={toDate}
+          onChange={(e) => {
+            setPage(1);
+            setToDate(e.target.value);
+          }}
+          className="w-40"
         />
         <Select
           value={resourceFilter}
@@ -103,13 +147,14 @@ export default function AdminAuditLogs() {
             setResourceFilter(value);
           }}
         >
-          <SelectTrigger className="w-48">
+          <SelectTrigger className="w-44">
             <SelectValue placeholder="All resources" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All resources</SelectItem>
             <SelectItem value="institution">Institution</SelectItem>
             <SelectItem value="user">User</SelectItem>
+            <SelectItem value="classroom">Classroom</SelectItem>
             <SelectItem value="platform_settings">Platform Settings</SelectItem>
           </SelectContent>
         </Select>

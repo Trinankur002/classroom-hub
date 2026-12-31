@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, forwardRef, Inject, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, forwardRef, Inject, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Classroom } from './entities/classroom.entity';
@@ -25,6 +25,7 @@ import { Doubts } from 'src/doubts/doubts.entity';
 import { LiveSession } from 'src/live-session/entities/live-session.entity';
 import { ChatRoom } from 'src/chat/entities/chat-room.entity';
 import { ChatParticipant } from 'src/chat/entities/chat-participant.entity';
+import { Institution } from 'src/institutions/entities/institution.entity';
 
 @Injectable()
 export class ClassroomsService {
@@ -54,18 +55,40 @@ export class ClassroomsService {
     private readonly chatService: ChatService,
     @Inject(forwardRef(() => ChatGateway))
     private readonly chatGateway: ChatGateway,
+    @Optional()
+    @InjectRepository(Institution)
+    private readonly institutionRepository?: Repository<Institution>,
   ) { }
 
   async create(
     createClassroomDto: CreateClassroomDto,
     teacher: User,
   ): Promise<Classroom> {
+    const institutionId = teacher.institutionId ?? null;
+
+    if (institutionId && this.institutionRepository) {
+      const institution = await this.institutionRepository.findOne({
+        where: { id: institutionId },
+        select: ['id', 'maxClassrooms'],
+      });
+      if (institution?.maxClassrooms) {
+        const currentCount = await this.classroomsRepository.count({
+          where: { institutionId },
+        });
+        if (currentCount >= institution.maxClassrooms) {
+          throw new ForbiddenException(
+            `Institution classroom limit (${institution.maxClassrooms}) has been reached.`,
+          );
+        }
+      }
+    }
+
     const { nanoid } = await import('nanoid');
     const joinCode = nanoid(10);
     const classroom = this.classroomsRepository.create({
-
       ...createClassroomDto,
       teacherId: teacher.id,
+      institutionId,
       joinCode,
     });
     const savedClassroom = await this.classroomsRepository.save(classroom);
@@ -93,6 +116,15 @@ export class ClassroomsService {
       throw new ConflictException('Only students can join a classroom.');
     }
 
+    // Strict tenant isolation: students can only join classrooms within the same institution scope
+    const studentInst = student.institutionId ?? null;
+    const classroomInst = classroom.institutionId ?? null;
+    if (studentInst !== classroomInst) {
+      throw new ForbiddenException(
+        'You cannot join a classroom belonging to a different institution.',
+      );
+    }
+
     const existing = await this.studentClassroomsRepository.findOne({
       where: { classroomId: classroom.id, studentId: student.id },
     });
@@ -107,8 +139,10 @@ export class ClassroomsService {
     });
 
     const classroomEntity = await this.studentClassroomsRepository.save(studentClassroom);
-    classroom.studentCount++;
-    await this.classroomsRepository.save(classroom);
+    await this.classroomsRepository.query(
+      `UPDATE classrooms SET "studentCount" = "studentCount" + 1 WHERE id = $1`,
+      [classroom.id],
+    );
 
     await this.chatService.addParticipantToClassroomChat(
       classroom.id,
@@ -897,9 +931,11 @@ export class ClassroomsService {
       studentId: studentId,
     });
 
-    // Decrement the count after a successful deletion
-    classroom.studentCount--;
-    await this.classroomsRepository.save(classroom);
+    // Atomic non-negative decrement after deletion
+    await this.classroomsRepository.query(
+      `UPDATE classrooms SET "studentCount" = GREATEST("studentCount" - 1, 0) WHERE id = $1`,
+      [classroom.id],
+    );
     this.eventService.createEvent({
       type: EventType.STUDENT_REMOVED,
       actorId: user.id,
@@ -1011,12 +1047,47 @@ export class ClassroomsService {
       this.classroomAnnouncementsRepository.find({
         where: { classroomId },
         relations: ['files', 'teacher'],
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          classroomId: true,
+          dueDate: true,
+          isAssignment: true,
+          isNote: true,
+          updatedAt: true,
+          createdAt: true,
+          teacher: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+          },
+          files: {
+            id: true,
+          },
+        },
         order: { createdAt: 'DESC' },
         take: 3,
       }),
       this.doubtsRepository.find({
-        where: { classroomId },
+        where:
+          user.role === Role.Student
+            ? { classroomId, studentId: user.id }
+            : { classroomId },
         relations: ['student'],
+        select: {
+          id: true,
+          classroomId: true,
+          doubtDescribtion: true,
+          messages: true,
+          createdAt: true,
+          updatedAt: true,
+          student: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+          },
+        },
         order: { updatedAt: 'DESC' },
         take: 3,
       }),

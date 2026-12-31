@@ -37,7 +37,7 @@ export class ChatController {
     if (!dto.participantIds.includes(req.user.id)) {
       throw new ForbiddenException('You must be a participant of the chat room you create.');
     }
-    return this.chatService.createRoom(dto);
+    return this.chatService.createRoom(dto, req.user);
   }
 
   @Get('messages/:roomId')

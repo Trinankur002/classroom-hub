@@ -6,8 +6,7 @@ import {
     OnGatewayConnection,
     SubscribeMessage,
 } from '@nestjs/websockets';
-import { JwtService } from '@nestjs/jwt';
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Server, Socket } from 'socket.io';
@@ -18,10 +17,8 @@ import { ParticipantSession } from './entities/participant-session.entity';
 import { ParticipantStatus } from './live-session.types';
 import { Classroom } from 'src/classrooms/entities/classroom.entity';
 import { StudentClassroom } from 'src/classrooms/entities/student-classroom.entity';
-import { UsersService } from 'src/users/users.service';
-import { Role } from 'src/users/entities/role.enum';
-import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
 import { createGatewayCorsOrigin } from 'src/common/cors.config';
+import { WsAuthService } from 'src/auth/ws-auth.service';
 
 @WebSocketGateway({
     namespace: '/live-session',
@@ -37,7 +34,7 @@ export class LiveSessionGateway implements OnGatewayConnection {
     server: Server;
 
     constructor(
-        private readonly jwtService: JwtService,
+        private readonly wsAuthService: WsAuthService,
         @InjectRepository(LiveSession)
         private readonly liveSessionRepo: Repository<LiveSession>,
         @InjectRepository(ParticipantSession)
@@ -46,36 +43,16 @@ export class LiveSessionGateway implements OnGatewayConnection {
         private readonly classroomRepo: Repository<Classroom>,
         @InjectRepository(StudentClassroom)
         private readonly studentClassroomRepo: Repository<StudentClassroom>,
-        private readonly usersService: UsersService,
     ) {}
 
     async handleConnection(socket: Socket) {
         try {
-            const rawToken = socket.handshake.auth?.token as string;
-            const token = rawToken?.startsWith('Bearer ') ? rawToken.slice(7) : rawToken;
-            if (!token) {
-                throw new UnauthorizedException('Missing auth token');
+            const verified = await this.wsAuthService.authenticateSocket(socket);
+            if (!verified) {
+                socket.disconnect(true);
+                return;
             }
-
-            const payload = this.jwtService.verify(token);
-            if (!payload?.sub) {
-                throw new UnauthorizedException('Invalid auth token payload');
-            }
-
-            const user = await this.usersService.findByIdWithInstitution(payload.sub);
-            const currentVersion = user?.tokenVersion ?? 0;
-            const tokenRevoked =
-                (typeof payload.tokenVersion === 'number' && payload.tokenVersion !== currentVersion) ||
-                (payload.tokenVersion === undefined && currentVersion > 0);
-            const institutionSuspended =
-                user?.role !== Role.SuperAdmin &&
-                user?.institution?.status === InstitutionStatus.SUSPENDED;
-
-            if (!user || user.isActive === false || tokenRevoked || institutionSuspended) {
-                throw new UnauthorizedException('Account inactive, revoked, or institution suspended');
-            }
-
-            socket.data.user = payload;
+            socket.data.user = verified.payload;
         } catch {
             socket.disconnect(true);
         }

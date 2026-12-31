@@ -131,25 +131,30 @@ export class EventService {
     }
 
     async getNewAssignmentEvents(user: User, limit: number = 10): Promise<Event[]> {
-        const classes = await this.classroomService.findAllForUser(user)
-
-        let classIds = classes.map(c => c.id)
+        const classes = await this.classroomService.findAllForUser(user);
+        const classIds = classes.map(c => c.id).filter(Boolean);
+        if (!classIds.length) {
+            return [];
+        }
         return await this.eventRepo.find({
             where: { classroomId: In(classIds), type: EventType.ASSIGNMENT_CREATED },
             order: { createdAt: 'DESC' },
-            take: limit,
-        })
+            take: Math.min(Math.max(limit, 1), 50),
+        });
     }
 
     async getNewDoubtsEventsForTeacher(user: User, limit: number = 5): Promise<Event[]> {
-        const classes = await this.classroomService.findAllForUser(user)
-        let classIds = classes.map(c => c.id)
+        const classes = await this.classroomService.findAllForUser(user);
+        const classIds = classes.map(c => c.id).filter(Boolean);
+        if (!classIds.length) {
+            return [];
+        }
 
         return await this.eventRepo.find({
             where: { classroomId: In(classIds), type: EventType.NEW_DOUBT },
             order: { createdAt: 'DESC' },
-            take: limit,
-        })
+            take: Math.min(Math.max(limit, 1), 50),
+        });
     }
 
     async deleteEventsForAnnouncement(announcementId: string): Promise<void> {

@@ -35,7 +35,7 @@ export function ForgotPassword() {
       });
 
       const normalizedEmail = email.trim().toLowerCase();
-      navigate(`/reset-password?email=${encodeURIComponent(normalizedEmail)}`, {
+      navigate(`/reset-password`, {
         replace: true,
         state: { email: normalizedEmail },
       });

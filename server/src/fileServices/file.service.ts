@@ -150,6 +150,22 @@ export class FileService {
     }
 
     private async canUserDeleteFile(file: FileEntity, user: User): Promise<boolean> {
+        // Prevent students from deleting files attached to submitted/graded assignments
+        if (file.assignmentId) {
+            const assignment = await this.assignmentRepo.findOne({
+                where: { id: file.assignmentId },
+                relations: ["announcement", "announcement.classroom"],
+            });
+            if (assignment) {
+                const isOwningTeacher =
+                    assignment.announcement?.teacherId === user.id ||
+                    assignment.announcement?.classroom?.teacherId === user.id;
+                if (isOwningTeacher) return true;
+                // Students cannot delete submission artifacts once submitted/graded
+                if (assignment.studentId === user.id) return false;
+            }
+        }
+
         if (file.userId === user.id) return true;
 
         if (file.announcementId) {

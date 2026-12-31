@@ -20,7 +20,7 @@ export class Event {
     actorId: string;
     // who performed the action (teacher or student)
 
-    @ManyToOne(() => User, { nullable: true })
+    @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
     @JoinColumn({ name: 'actorId' })
     actor: User;
 
@@ -28,7 +28,7 @@ export class Event {
     targetUserId: string;
     // optional: for mentions or actions directed at a user
 
-    @ManyToOne(() => User, { nullable: true })
+    @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
     @JoinColumn({ name: 'targetUserId' })
     targetUser: User;
 

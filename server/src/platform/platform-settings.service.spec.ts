@@ -17,6 +17,7 @@ describe('PlatformSettingsService & public health sanitization', () => {
     expect(pub).toEqual({
       allowPublicRegistration: false,
       allowTeacherRegistration: true,
+      requireEmailVerification: false,
       maintenanceMode: false,
       maintenanceMessage: '',
       platformAnnouncement: 'Scheduled update',

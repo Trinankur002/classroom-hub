@@ -1,42 +1,57 @@
 import {
-    Entity,
-    PrimaryGeneratedColumn,
-    Column,
-    CreateDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { Classroom } from 'src/classrooms/entities/classroom.entity';
+import { User } from 'src/users/entities/user.entity';
 
 @Entity('live_sessions')
 export class LiveSession {
-    @PrimaryGeneratedColumn('uuid')
-    id: string;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Column()
-    classroomId: string;
+  @Index('IDX_live_sessions_classroomId')
+  @Column({ type: 'uuid' })
+  classroomId: string;
 
-    @Column()
-    teacherId: string;
+  @ManyToOne(() => Classroom, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'classroomId' })
+  classroom?: Classroom;
 
-    @Column()
-    roomName: string;
+  @Index('IDX_live_sessions_teacherId')
+  @Column({ type: 'uuid' })
+  teacherId: string;
 
-    @Column({ default: true })
-    isActive: boolean;
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'teacherId' })
+  teacher?: User;
 
-    @Column({ default: false })
-    isLocked: boolean;
+  @Column()
+  roomName: string;
 
-    @Column({ default: false })
-    allowStudentMicrophone: boolean;
+  @Column({ default: true })
+  isActive: boolean;
 
-    @Column({ default: false })
-    allowStudentCamera: boolean;
+  @Column({ default: false })
+  isLocked: boolean;
 
-    @Column({ default: false })
-    allowStudentScreenShare: boolean;
+  @Column({ default: false })
+  allowStudentMicrophone: boolean;
 
-    @CreateDateColumn()
-    createdAt: Date;
+  @Column({ default: false })
+  allowStudentCamera: boolean;
 
-    @Column({ type: 'timestamp', nullable: true })
-    endedAt: Date | null;
+  @Column({ default: false })
+  allowStudentScreenShare: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @Column({ type: 'timestamp', nullable: true })
+  endedAt: Date | null;
 }

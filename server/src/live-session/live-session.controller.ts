@@ -14,6 +14,7 @@ import { ApproveParticipantDto } from './dto/approve-participant.dto';
 import { ModerateParticipantDto } from './dto/moderate-participant.dto';
 import { StartLiveSessionDto } from './dto/start-live-session.dto';
 import { CreateLiveSessionMessageDto } from './dto/create-live-session-message.dto';
+import { LowerHandDto } from './dto/lower-hand.dto';
 
 @Controller('live-sessions')
 @UseGuards(JwtAuthGuard)
@@ -135,7 +136,7 @@ export class LiveSessionController {
   lowerHand(
     @Request() req,
     @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
-    @Body() body: { userId?: string },
+    @Body() body: LowerHandDto,
   ) {
     const targetUserId = body?.userId || req.user.id;
     return this.liveService.lowerHand(sessionId, req.user.id, targetUserId, req.user.role);

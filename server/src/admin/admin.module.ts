@@ -18,6 +18,7 @@ import { AdminDashboardService } from './admin-dashboard.service';
 import { AdminInstitutionsService } from './admin-institutions.service';
 import { AdminUsersService } from './admin-users.service';
 import { AdminAuditService } from './admin-audit.service';
+import { AdminAuthLogsService } from './admin-auth-logs.service';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { AdminAuditService } from './admin-audit.service';
     AdminInstitutionsService,
     AdminUsersService,
     AdminAuditService,
+    AdminAuthLogsService,
     AppService,
   ],
 })

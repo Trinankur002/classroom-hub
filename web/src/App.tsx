@@ -41,7 +41,11 @@ const AdminUsers = lazy(() => import("./pages/admin/AdminUsers"));
 const AdminAdmins = lazy(() => import("./pages/admin/AdminAdmins"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AdminAuditLogs"));
+const AdminAuthLogs = lazy(() => import("./pages/admin/AdminAuthLogs"));
 const AdminSystemHealth = lazy(() => import("./pages/admin/AdminSystemHealth"));
+const InstitutionPortal = lazy(() => import("./pages/institution/InstitutionPortal"));
+const Forbidden = lazy(() => import("./pages/Forbidden"));
+const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 
 const queryClient = new QueryClient();
 
@@ -111,7 +115,16 @@ function AppContent() {
               <Route path="admins" element={<AdminAdmins />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="audit-logs" element={<AdminAuditLogs />} />
+              <Route path="auth-logs" element={<AdminAuthLogs />} />
               <Route path="system" element={<AdminSystemHealth />} />
+              <Route path="account" element={<Settings />} />
+            </Route>
+          </Route>
+
+          {/* Institution Admin Portal routes */}
+          <Route element={<ProtectedRoute allowedRoles={["InstitutionAdmin", "SuperAdmin"]} />}>
+            <Route path="/institution" element={<AppLayout />}>
+              <Route index element={<InstitutionPortal />} />
             </Route>
           </Route>
 
@@ -145,6 +158,12 @@ function AppContent() {
               <Route path="reset-password" element={<ResetPassword />} />
             </Route>
           </Route>
+
+          {/* Accessible regardless of auth state */}
+          <Route element={<AuthLayout />}>
+            <Route path="verify-email" element={<VerifyEmail />} />
+          </Route>
+          <Route path="/403" element={<Forbidden />} />
 
           {/* 404 */}
           <Route path="*" element={<NotFound />} />

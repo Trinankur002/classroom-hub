@@ -8,7 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import { Institution, InstitutionStatus } from 'src/institutions/entities/institution.entity';
-import { User } from 'src/users/entities/user.entity';
+import { User, UserStatus } from 'src/users/entities/user.entity';
 import { Role } from 'src/users/entities/role.enum';
 import { Classroom } from 'src/classrooms/entities/classroom.entity';
 import { AuditLogService } from 'src/audit/audit-log.service';
@@ -19,8 +19,13 @@ import {
   CreateInstitutionDto,
   ListInstitutionsQueryDto,
   UpdateInstitutionDto,
+  UpdateInstitutionSettingsDto,
   UpdateInstitutionStatusDto,
 } from './dto/institution.dto';
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
 
 function toSafeUserSummary(user: User) {
   return {
@@ -28,6 +33,7 @@ function toSafeUserSummary(user: User) {
     name: user.name,
     email: user.email,
     role: user.role,
+    status: user.status,
     isActive: user.isActive,
     institutionId: user.institutionId,
     avatarUrl: user.avatarUrl ?? null,
@@ -74,9 +80,9 @@ export class AdminInstitutionsService {
     }
 
     if (query.search?.trim()) {
-      const search = `%${query.search.trim().toLowerCase()}%`;
+      const search = `%${escapeLike(query.search.trim().toLowerCase())}%`;
       qb.andWhere(
-        '(LOWER(i.name) LIKE :search OR LOWER(i.slug) LIKE :search OR LOWER(i.code) LIKE :search OR LOWER(COALESCE(i."contactEmail", \'\')) LIKE :search)',
+        `(LOWER(i.name) LIKE :search ESCAPE '\\' OR LOWER(i.slug) LIKE :search ESCAPE '\\' OR LOWER(i.code) LIKE :search ESCAPE '\\' OR LOWER(COALESCE(i."contactEmail", '')) LIKE :search ESCAPE '\\')`,
         { search },
       );
     }
@@ -93,6 +99,7 @@ export class AdminInstitutionsService {
         .select('u."institutionId"', 'institutionId')
         .addSelect('COUNT(u.id)::int', 'count')
         .where('u."institutionId" IN (:...ids)', { ids })
+        .andWhere('u."deletedAt" IS NULL')
         .groupBy('u."institutionId"')
         .getRawMany<{ institutionId: string; count: number }>(),
       this.userRepo
@@ -101,6 +108,7 @@ export class AdminInstitutionsService {
         .addSelect('COUNT(u.id)::int', 'count')
         .where('u."institutionId" IN (:...ids)', { ids })
         .andWhere('u.role = :role', { role: Role.InstitutionAdmin })
+        .andWhere('u."deletedAt" IS NULL')
         .groupBy('u."institutionId"')
         .getRawMany<{ institutionId: string; count: number }>(),
       this.classroomRepo
@@ -271,6 +279,28 @@ export class AdminInstitutionsService {
     return saved;
   }
 
+  async updateSettings(id: string, dto: UpdateInstitutionSettingsDto, actor: AuditActorContext) {
+    const institution = await this.institutionRepo.findOne({ where: { id } });
+    if (!institution) {
+      throw new NotFoundException('Institution not found.');
+    }
+
+    const before = institution.settings || {};
+    institution.settings = dto.settings || {};
+    const saved = await this.institutionRepo.save(institution);
+
+    await this.auditLogService.record({
+      ...actor,
+      action: 'INSTITUTION_SETTINGS_UPDATED',
+      resourceType: 'institution',
+      resourceId: saved.id,
+      institutionId: saved.id,
+      metadata: { before, after: saved.settings },
+    });
+
+    return saved;
+  }
+
   async updateStatus(id: string, dto: UpdateInstitutionStatusDto, actor: AuditActorContext) {
     const institution = await this.institutionRepo.findOne({ where: { id } });
     if (!institution) {
@@ -282,7 +312,11 @@ export class AdminInstitutionsService {
     const saved = await this.institutionRepo.save(institution);
 
     let sessionsRevoked = false;
-    if (dto.status === InstitutionStatus.SUSPENDED && dto.revokeSessions !== false) {
+    const shouldRevoke =
+      (dto.status === InstitutionStatus.SUSPENDED || dto.status === InstitutionStatus.INACTIVE) &&
+      dto.revokeSessions !== false;
+
+    if (shouldRevoke) {
       await this.userRepo
         .createQueryBuilder()
         .update(User)
@@ -308,6 +342,41 @@ export class AdminInstitutionsService {
     });
 
     return saved;
+  }
+
+  async archiveOrDelete(id: string, actor: AuditActorContext) {
+    const institution = await this.institutionRepo.findOne({ where: { id } });
+    if (!institution) {
+      throw new NotFoundException('Institution not found.');
+    }
+
+    const [userCount, classroomCount] = await Promise.all([
+      this.userRepo.count({ where: { institutionId: id } }),
+      this.classroomRepo.count({ where: { institutionId: id } }),
+    ]);
+
+    if (userCount === 0 && classroomCount === 0) {
+      await this.institutionRepo.delete(id);
+      await this.auditLogService.record({
+        ...actor,
+        action: 'INSTITUTION_DELETED',
+        resourceType: 'institution',
+        resourceId: id,
+        metadata: { name: institution.name, code: institution.code, hardDeleted: true },
+      });
+      return { success: true, mode: 'deleted' };
+    }
+
+    await this.updateStatus(
+      id,
+      {
+        status: InstitutionStatus.INACTIVE,
+        reason: 'Archived via admin delete action (has linked users/classrooms)',
+        revokeSessions: true,
+      },
+      actor,
+    );
+    return { success: true, mode: 'archived' };
   }
 
   async listAdmins(institutionId: string) {
@@ -352,6 +421,18 @@ export class AdminInstitutionsService {
       if (user.role === Role.SuperAdmin) {
         throw new BadRequestException('Cannot assign a SuperAdmin as an InstitutionAdmin.');
       }
+      if (
+        user.deletedAt ||
+        user.isActive === false ||
+        (user.status && user.status !== UserStatus.ACTIVE)
+      ) {
+        throw new BadRequestException('Cannot assign an inactive, suspended, or archived user as InstitutionAdmin.');
+      }
+      if (user.institutionId && user.institutionId !== institutionId && !dto.forceTransfer) {
+        throw new ConflictException(
+          'User already belongs to another institution. Pass forceTransfer=true to reassign them.',
+        );
+      }
 
       const previousRole = user.role;
       const previousInstitutionId = user.institutionId;
@@ -386,33 +467,59 @@ export class AdminInstitutionsService {
       );
     }
 
-    const created = await this.usersService.create({
-      name: (dto.name || dto.email.split('@')[0]).trim(),
-      email: dto.email.trim().toLowerCase(),
-      password: dto.password,
-      role: Role.InstitutionAdmin,
-    });
-    created.institutionId = institutionId;
-    created.isActive = true;
-    const saved = await this.userRepo.save(created);
+    if (institution.maxUsers) {
+      const currentUsers = await this.userRepo.count({ where: { institutionId } });
+      if (currentUsers >= institution.maxUsers) {
+        throw new ConflictException(
+          `Institution user limit (${institution.maxUsers}) has been reached.`,
+        );
+      }
+    }
 
-    await this.auditLogService.record({
-      ...actor,
-      action: 'INSTITUTION_ADMIN_ASSIGNED',
-      resourceType: 'user',
-      resourceId: saved.id,
-      institutionId,
-      metadata: {
-        mode: 'created_new',
-        email: saved.email,
-        role: saved.role,
-      },
-    });
+    try {
+      const created = await this.usersService.create({
+        name: (dto.name || dto.email.split('@')[0]).trim(),
+        email: dto.email.trim().toLowerCase(),
+        password: dto.password,
+        role: Role.InstitutionAdmin,
+      });
+      created.institutionId = institutionId;
+      created.isActive = true;
+      created.status = UserStatus.ACTIVE;
+      const saved = await this.userRepo.save(created);
 
-    return toSafeUserSummary(saved);
+      await this.auditLogService.record({
+        ...actor,
+        action: 'INSTITUTION_ADMIN_ASSIGNED',
+        resourceType: 'user',
+        resourceId: saved.id,
+        institutionId,
+        metadata: {
+          mode: 'created_new',
+          email: saved.email,
+          role: saved.role,
+        },
+      });
+
+      return toSafeUserSummary(saved);
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new ConflictException('A user with this email already exists.');
+      }
+      throw err;
+    }
   }
 
-  async removeAdmin(institutionId: string, userId: string, actor: AuditActorContext) {
+  async removeAdmin(
+    institutionId: string,
+    userId: string,
+    actor: AuditActorContext,
+    targetRole: Role = Role.Teacher,
+  ) {
+    if (targetRole !== Role.Teacher && targetRole !== Role.Student) {
+      throw new BadRequestException('targetRole must be Teacher or Student.');
+    }
+
     const user = await this.userRepo.findOne({
       where: { id: userId, institutionId, role: Role.InstitutionAdmin },
     });
@@ -420,7 +527,7 @@ export class AdminInstitutionsService {
       throw new NotFoundException('Institution admin not found in this institution.');
     }
 
-    user.role = Role.Teacher;
+    user.role = targetRole;
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await this.userRepo.save(user);
 
@@ -432,7 +539,7 @@ export class AdminInstitutionsService {
       institutionId,
       metadata: {
         previousRole: Role.InstitutionAdmin,
-        newRole: Role.Teacher,
+        newRole: targetRole,
       },
     });
 

@@ -14,6 +14,11 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { NotificationService } from './notification.service';
+import {
+  SubscribePushDto,
+  UnsubscribePushDto,
+  UpdateNotificationPreferencesDto,
+} from './dto/notification.dto';
 
 @Controller('notifications')
 @UseGuards(JwtAuthGuard)
@@ -64,14 +69,7 @@ export class NotificationController {
   @Patch('preferences')
   updatePreferences(
     @Request() req,
-    @Body()
-    body: Partial<{
-      email: boolean;
-      push: boolean;
-      messages: boolean;
-      assignments: boolean;
-      grades: boolean;
-    }>,
+    @Body() body: UpdateNotificationPreferencesDto,
   ) {
     return this.notificationService.updatePreferences(req.user.id, body);
   }
@@ -84,12 +82,7 @@ export class NotificationController {
   @Post('push/subscribe')
   subscribePush(
     @Request() req,
-    @Body()
-    body: {
-      endpoint: string;
-      keys: { p256dh: string; auth: string };
-      userAgent?: string;
-    },
+    @Body() body: SubscribePushDto,
   ) {
     return this.notificationService.subscribePush(req.user.id, body);
   }
@@ -97,7 +90,7 @@ export class NotificationController {
   @Delete('push/unsubscribe')
   unsubscribePush(
     @Request() req,
-    @Body() body?: { endpoint?: string },
+    @Body() body?: UnsubscribePushDto,
   ) {
     return this.notificationService.unsubscribePush(req.user.id, body?.endpoint);
   }

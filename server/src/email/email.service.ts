@@ -64,6 +64,59 @@ export class EmailService {
     this.logger.log(`Password reset OTP email sent to ${this.maskEmail(email)}`);
   }
 
+  async sendVerificationEmail(email: string, verifyUrl: string): Promise<void> {
+    if (!this.transporter || !this.senderEmail) {
+      throw new ServiceUnavailableException('Email service is not configured.');
+    }
+
+    const title = 'Verify your email address';
+    const intro = 'Confirm your email address to complete your ClassHub account setup.';
+    const safeUrl = String(verifyUrl).replace(/"/g, '&quot;');
+    const html = this.buildTransactionalEmailTemplate({
+      title,
+      intro,
+      contentHtml: `
+        <div style="margin: 24px 0; text-align: center;">
+          <a
+            href="${safeUrl}"
+            style="display: inline-block; border-radius: 10px; background-color: #2563EB; color: #FFFFFF; padding: 12px 24px; font-size: 15px; font-weight: 600; text-decoration: none;"
+          >
+            Verify Email
+          </a>
+        </div>
+        <p style="margin: 0; color: #334155; font-size: 13px; line-height: 1.6; word-break: break-all;">
+          Or paste this link into your browser: ${safeUrl}
+        </p>
+        <p style="margin: 12px 0 0; color: #64748B; font-size: 13px; line-height: 1.6;">
+          This link expires in <strong>24 hours</strong>.
+        </p>
+      `,
+      footer: 'If you did not create a ClassHub account, you can safely ignore this email.',
+    });
+
+    const text = [
+      `${this.appName}`,
+      '',
+      title,
+      '',
+      intro,
+      '',
+      `Verify link: ${verifyUrl}`,
+      '',
+      'This link expires in 24 hours.',
+    ].join('\n');
+
+    await this.transporter.sendMail({
+      from: `"${this.senderName}" <${this.senderEmail}>`,
+      to: email,
+      subject: 'Verify your ClassHub email address',
+      text,
+      html,
+    });
+
+    this.logger.log(`Verification email sent to ${this.maskEmail(email)}`);
+  }
+
   private maskEmail(email: string): string {
     const [localPart, domain] = String(email || '').split('@');
     if (!localPart || !domain) {

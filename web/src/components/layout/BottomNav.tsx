@@ -12,6 +12,11 @@ export function BottomNav(
   if (userRole === "superadmin") {
     bottomNavItems = [
       { name: "Admin", href: "/admin", icon: ShieldCheck },
+      { name: "Settings", href: "/admin/account", icon: Settings },
+    ];
+  } else if (userRole === "institutionadmin") {
+    bottomNavItems = [
+      { name: "Institution", href: "/institution", icon: ShieldCheck },
       { name: "Settings", href: "/settings", icon: Settings },
     ];
   } else if (userRole === "student") {

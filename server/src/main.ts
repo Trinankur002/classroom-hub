@@ -7,6 +7,7 @@ import { AllExceptionsFilter } from './logger/all-exceptions.filter';
 import { LoggerMiddleware } from './logger/logger.middleware';
 import { runStartupMigrations } from './database/startup-migrations';
 import { buildCorsOptions, resolveCorsConfig } from './common/cors.config';
+import { securityHeadersMiddleware } from './common/security.middleware';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -20,8 +21,18 @@ async function bootstrap() {
   const appLogger = new AppLogger();
   appLogger.log('Starting Classroom Hub backend...');
 
-  // Fail fast on missing/invalid production CORS configuration before connecting to the DB.
+  // Fail fast on missing/weak JWT_SECRET or invalid CORS configuration before connecting to the DB.
   const isProduction = process.env.NODE_ENV === 'production';
+  const jwtSecret = process.env.JWT_SECRET?.trim() || '';
+  if (!jwtSecret) {
+    appLogger.error('Backend startup aborted: JWT_SECRET environment variable is required.');
+    process.exit(1);
+  }
+  if (isProduction && jwtSecret.length < 32) {
+    appLogger.error('Backend startup aborted: JWT_SECRET must be at least 32 characters in production.');
+    process.exit(1);
+  }
+
   let corsConfig;
   try {
     corsConfig = resolveCorsConfig(process.env);
@@ -45,7 +56,8 @@ async function bootstrap() {
   app.useGlobalFilters(new AllExceptionsFilter(appLogger));
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
 
-  // Request logging middleware
+  // Security headers + request logging middleware
+  app.use(securityHeadersMiddleware);
   app.use((req, res, next) => new LoggerMiddleware(appLogger).use(req, res, next));
 
   // CORS configuration: strict validated allowlist in production (fail-closed)

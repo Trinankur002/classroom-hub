@@ -1,16 +1,21 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { Role } from '../users/entities/role.enum';
+import { UserStatus } from '../users/entities/user.entity';
 import { InstitutionStatus } from '../institutions/entities/institution.entity';
+import { PlatformSettingsService } from '../platform/platform-settings.service';
+import { SessionService } from './session.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     private configService: ConfigService,
     private usersService: UsersService,
+    @Optional() private platformSettingsService?: PlatformSettingsService,
+    @Optional() private sessionService?: SessionService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -29,7 +34,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('User account no longer exists');
     }
 
-    if (user.isActive === false) {
+    if (user.deletedAt || user.status === UserStatus.ARCHIVED) {
+      throw new UnauthorizedException('Account has been archived');
+    }
+
+    if (user.status === UserStatus.SUSPENDED) {
+      throw new UnauthorizedException('Account has been suspended');
+    }
+
+    if (user.isActive === false || user.status === UserStatus.INACTIVE) {
       throw new UnauthorizedException('Account has been deactivated');
     }
 
@@ -45,12 +58,29 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Session has been revoked. Please sign in again.');
     }
 
-    if (
-      user.role !== Role.SuperAdmin &&
-      user.institution &&
-      user.institution.status === InstitutionStatus.SUSPENDED
-    ) {
-      throw new UnauthorizedException('Your institution is currently suspended.');
+    if (payload.sid && this.sessionService) {
+      const sessionActive = await this.sessionService.isSessionActive(payload.sid, user.id);
+      if (!sessionActive) {
+        throw new UnauthorizedException('Session has been revoked. Please sign in again.');
+      }
+    }
+
+    if (user.role !== Role.SuperAdmin && user.institution) {
+      if (user.institution.status === InstitutionStatus.SUSPENDED) {
+        throw new UnauthorizedException('Your institution is currently suspended.');
+      }
+      if (user.institution.status === InstitutionStatus.INACTIVE) {
+        throw new UnauthorizedException('Your institution is currently inactive.');
+      }
+    }
+
+    if (user.role !== Role.SuperAdmin && this.platformSettingsService) {
+      const publicSettings = await this.platformSettingsService.getPublic();
+      if (publicSettings.maintenanceMode) {
+        throw new ServiceUnavailableException(
+          publicSettings.maintenanceMessage || 'Platform is currently under maintenance.',
+        );
+      }
     }
 
     const safeInstitution = user.institution
@@ -63,12 +93,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         }
       : null;
 
-    // Never expose password hash or internal tokenVersion on req.user
+    // Never expose password hash or internal security columns on req.user
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password, tokenVersion: _tv, institution: _inst, ...result } = user as any;
+    const {
+      password: _pw,
+      tokenVersion: _tv,
+      failedLoginAttempts: _fla,
+      lockedUntil: _lu,
+      institution: _inst,
+      ...result
+    } = user as any;
     return {
       ...result,
       institution: safeInstitution,
+      ...(payload.sid ? { sessionId: payload.sid } : {}),
     };
   }
 }

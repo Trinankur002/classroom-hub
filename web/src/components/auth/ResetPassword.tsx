@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { OtpInput } from "@/components/auth/OtpInput";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
+import { getDefaultRouteForRole } from "@/hooks/AuthContext";
 import AuthService from "@/services/authservice";
 
 const RESEND_SECONDS = 60;
@@ -189,7 +190,17 @@ export function ResetPassword() {
         description: "You are now signed in.",
       });
 
-      navigate("/dashboard", { replace: true });
+      const resolvedRole = response?.user?.role;
+      let targetRoute = resolvedRole ? getDefaultRouteForRole(resolvedRole) : "/dashboard";
+      if (!resolvedRole) {
+        try {
+          const me = await AuthService.me();
+          targetRoute = getDefaultRouteForRole(me?.role);
+        } catch {
+          targetRoute = "/dashboard";
+        }
+      }
+      navigate(targetRoute, { replace: true });
     } catch (error: any) {
       const message = extractErrorMessage(error);
       const lower = message.toLowerCase();

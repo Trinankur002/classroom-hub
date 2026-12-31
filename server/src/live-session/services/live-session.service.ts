@@ -136,7 +136,7 @@ export class LiveSessionService {
   async getActiveSessionsForUser(userId: string, userRole: Role) {
     const query = this.liveSessionRepo
       .createQueryBuilder('session')
-      .innerJoin(Classroom, 'classroom', 'classroom.id::text = session.classroomId')
+      .innerJoin(Classroom, 'classroom', 'classroom.id = session.classroomId')
       .where('session.isActive = :isActive', { isActive: true });
 
     if (userRole === Role.Student) {
@@ -239,6 +239,9 @@ export class LiveSessionService {
 
     const existing = await this.getParticipant(liveSessionId, userId);
     if (existing) {
+      if (existing.status === ParticipantStatus.REJECTED) {
+        throw new ForbiddenException('You have been removed from this live session and cannot rejoin.');
+      }
       if (existing.status !== ParticipantStatus.APPROVED) {
         existing.status = ParticipantStatus.WAITING;
       }

@@ -6,6 +6,7 @@ import {
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -14,8 +15,10 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { InstitutionStatus } from 'src/institutions/entities/institution.entity';
+import { Role } from 'src/users/entities/role.enum';
 
 export class ListInstitutionsQueryDto {
   @ApiPropertyOptional()
@@ -116,19 +119,27 @@ export class UpdateInstitutionDto {
   @MaxLength(2000)
   description?: string;
 
-  @ApiPropertyOptional({ minimum: 1 })
+  @ApiPropertyOptional({ minimum: 1, nullable: true })
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  maxUsers?: number;
+  maxUsers?: number | null;
 
-  @ApiPropertyOptional({ minimum: 1 })
+  @ApiPropertyOptional({ minimum: 1, nullable: true })
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  maxClassrooms?: number;
+  maxClassrooms?: number | null;
+}
+
+export class UpdateInstitutionSettingsDto {
+  @ApiProperty({ type: Object })
+  @IsObject()
+  settings: Record<string, any>;
 }
 
 export class UpdateInstitutionStatusDto {
@@ -142,7 +153,7 @@ export class UpdateInstitutionStatusDto {
   @MaxLength(500)
   reason?: string;
 
-  @ApiPropertyOptional({ default: true, description: 'Revoke active member tokens when suspending' })
+  @ApiPropertyOptional({ default: true, description: 'Revoke active member tokens when suspending or deactivating' })
   @IsOptional()
   @IsBoolean()
   revokeSessions?: boolean;
@@ -170,4 +181,16 @@ export class AssignInstitutionAdminDto {
   @IsString()
   @MinLength(8)
   password?: string;
+
+  @ApiPropertyOptional({ description: 'Explicitly allow transferring a user already belonging to another institution' })
+  @IsOptional()
+  @IsBoolean()
+  forceTransfer?: boolean;
+}
+
+export class RemoveInstitutionAdminQueryDto {
+  @ApiPropertyOptional({ enum: [Role.Teacher, Role.Student], default: Role.Teacher })
+  @IsOptional()
+  @IsEnum(Role)
+  targetRole?: Role;
 }

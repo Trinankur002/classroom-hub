@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { In, Repository } from 'typeorm';
 import { Message } from './entities/message.entity';
 import { ChatRoom } from './entities/chat-room.entity';
@@ -11,7 +11,7 @@ import { FileEntity } from 'src/fileServices/file.entity';
 import { Role } from 'src/users/entities/role.enum';
 import { v4 as uuid } from 'uuid';
 import { getBucket } from 'src/fileServices/gcs.config';
-import { User } from 'src/users/entities/user.entity';
+import { User, UserStatus } from 'src/users/entities/user.entity';
 import { assertValidEducationalFiles, sanitizeFilename } from 'src/fileServices/file-validation';
 
 const SAFE_MENTIONED_USER_SELECT = {
@@ -32,13 +32,52 @@ export class ChatService {
     private participantRepo: Repository<ChatParticipant>,
     @Inject(forwardRef(() => ClassroomsService))
     private readonly classroomsService: ClassroomsService,
+    @Optional()
+    @InjectRepository(User)
+    private readonly userRepo?: Repository<User>,
   ) { }
 
-  async createRoom(dto: CreateRoomDto) {
+  async createRoom(dto: CreateRoomDto, actor?: User) {
+    const uniqueParticipantIds = Array.from(new Set(dto.participantIds));
 
-    if (dto.type === ChatRoomType.DIRECT && dto.participantIds.length === 2) {
+    if (this.userRepo && uniqueParticipantIds.length > 0) {
+      const users = await this.userRepo.find({
+        where: { id: In(uniqueParticipantIds) },
+        select: ['id', 'role', 'institutionId', 'isActive', 'status', 'deletedAt'],
+      });
 
-      const [user1, user2] = [...dto.participantIds].sort();
+      if (users.length !== uniqueParticipantIds.length) {
+        throw new NotFoundException('One or more chat participants do not exist.');
+      }
+
+      for (const target of users) {
+        if (
+          target.deletedAt ||
+          target.isActive === false ||
+          (target.status && target.status !== UserStatus.ACTIVE)
+        ) {
+          throw new ForbiddenException('Cannot start a chat with an inactive or archived user.');
+        }
+
+        // Cross-institution isolation: non-SuperAdmins may only chat within the same tenant scope
+        if (actor && actor.role !== Role.SuperAdmin) {
+          if (target.role === Role.SuperAdmin && target.id !== actor.id) {
+            throw new ForbiddenException('Cannot initiate direct chat with a platform administrator.');
+          }
+          const actorInst = actor.institutionId ?? null;
+          const targetInst = target.institutionId ?? null;
+          if (actorInst !== targetInst) {
+            throw new ForbiddenException(
+              'Cross-institution chat rooms are not permitted.',
+            );
+          }
+        }
+      }
+    }
+
+    if (dto.type === ChatRoomType.DIRECT && uniqueParticipantIds.length === 2) {
+
+      const [user1, user2] = [...uniqueParticipantIds].sort();
 
       const existingRoom = await this.roomRepo
         .createQueryBuilder('room')
@@ -61,7 +100,7 @@ export class ChatService {
 
     const savedRoom = await this.roomRepo.save(room);
 
-    const participants = dto.participantIds.map(userId =>
+    const participants = uniqueParticipantIds.map(userId =>
       this.participantRepo.create({
         roomId: savedRoom.id,
         userId,

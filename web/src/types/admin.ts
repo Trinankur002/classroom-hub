@@ -12,6 +12,7 @@ export interface PaginatedResponse<T> {
 export interface PlatformSettingsMap {
   allowPublicRegistration: boolean;
   allowTeacherRegistration: boolean;
+  requireEmailVerification: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   platformAnnouncement: string;
@@ -22,9 +23,24 @@ export interface PlatformSettingsMap {
 export interface PublicPlatformSettings {
   allowPublicRegistration: boolean;
   allowTeacherRegistration: boolean;
+  requireEmailVerification: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   platformAnnouncement: string;
+}
+
+export interface AuthEventItem {
+  id: string;
+  userId: string | null;
+  email: string | null;
+  institutionId: string | null;
+  eventType: string;
+  success: boolean;
+  reason: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface AuditLogItem {

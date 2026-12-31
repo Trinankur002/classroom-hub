@@ -70,7 +70,13 @@ export const notificationsApi = {
   async updatePreferences(
     payload: Partial<NotificationPreferences>,
   ): Promise<NotificationPreferences> {
-    const response = await api.patch(`/notifications/preferences`, payload);
+    const allowedPayload: Partial<NotificationPreferences> = {};
+    if (typeof payload.email === "boolean") allowedPayload.email = payload.email;
+    if (typeof payload.push === "boolean") allowedPayload.push = payload.push;
+    if (typeof payload.messages === "boolean") allowedPayload.messages = payload.messages;
+    if (typeof payload.assignments === "boolean") allowedPayload.assignments = payload.assignments;
+    if (typeof payload.grades === "boolean") allowedPayload.grades = payload.grades;
+    const response = await api.patch(`/notifications/preferences`, allowedPayload);
     return response.data;
   },
 

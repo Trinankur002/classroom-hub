@@ -30,6 +30,11 @@ export function Sidebar({ open, onOpenChange, user, userRole }: SidebarProps) {
   if (userRole === "superadmin") {
     navigationItems = [
       { name: "Admin Console", href: "/admin", icon: ShieldCheck },
+      { name: "Settings", href: "/admin/account", icon: Settings },
+    ];
+  } else if (userRole === "institutionadmin") {
+    navigationItems = [
+      { name: "Institution", href: "/institution", icon: ShieldCheck },
       { name: "Settings", href: "/settings", icon: Settings },
     ];
   } else if (userRole === "student") {

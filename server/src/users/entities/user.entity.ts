@@ -11,6 +11,14 @@ import { Role } from './role.enum';
 import { Exclude } from 'class-transformer';
 import { Institution } from 'src/institutions/entities/institution.entity';
 
+export enum UserStatus {
+  ACTIVE = 'active',
+  INACTIVE = 'inactive',
+  SUSPENDED = 'suspended',
+  PENDING_VERIFICATION = 'pending_verification',
+  ARCHIVED = 'archived',
+}
+
 @Entity('users')
 export class User {
   @PrimaryGeneratedColumn('uuid')
@@ -26,6 +34,7 @@ export class User {
   @Exclude()
   password: string;
 
+  @Index('IDX_users_role')
   @Column({
     type: 'enum',
     enum: Role,
@@ -45,7 +54,37 @@ export class User {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  @Index('IDX_users_status')
+  @Column({
+    type: 'enum',
+    enum: UserStatus,
+    default: UserStatus.ACTIVE,
+  })
+  status: UserStatus;
+
+  @Column({ type: 'timestamp', nullable: true })
+  emailVerifiedAt: Date | null;
+
+  @Column({ type: 'text', nullable: true })
+  suspendedReason: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  suspendedAt: Date | null;
+
+  @Index('IDX_users_deletedAt')
+  @Column({ type: 'timestamp', nullable: true })
+  deletedAt: Date | null;
+
   @Column({ type: 'int', default: 0 })
+  @Exclude()
+  failedLoginAttempts: number;
+
+  @Column({ type: 'timestamp', nullable: true })
+  @Exclude()
+  lockedUntil: Date | null;
+
+  @Column({ type: 'int', default: 0 })
+  @Exclude()
   tokenVersion: number;
 
   @Column({ type: 'timestamp', nullable: true })

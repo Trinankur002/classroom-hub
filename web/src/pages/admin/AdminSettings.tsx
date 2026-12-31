@@ -121,6 +121,21 @@ export default function AdminSettings() {
               }
             />
           </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <Label className="text-base">Require Email Verification</Label>
+              <p className="text-xs text-muted-foreground">
+                When enabled, users must verify their email before signing in.
+              </p>
+            </div>
+            <Switch
+              checked={Boolean(settings.requireEmailVerification)}
+              onCheckedChange={(checked) =>
+                setSettings((s) => (s ? { ...s, requireEmailVerification: checked } : s))
+              }
+            />
+          </div>
         </CardContent>
       </Card>
 

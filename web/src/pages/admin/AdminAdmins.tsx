@@ -41,6 +41,7 @@ export default function AdminAdmins() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
+  const [demoteRole, setDemoteRole] = useState<"Teacher" | "Student">("Teacher");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,11 +71,11 @@ export default function AdminAdmins() {
     if (!revokeTarget) return;
     try {
       await adminService.updateUserRole(revokeTarget.id, {
-        role: "Teacher",
+        role: demoteRole,
         institutionId: revokeTarget.institutionId,
-        reason: "Administrative privileges revoked via Admin console",
+        reason: `Administrative privileges revoked via Admin console (demoted to ${demoteRole})`,
       });
-      toast({ title: "Role updated to Teacher", description: "Sessions revoked." });
+      toast({ title: `Role updated to ${demoteRole}`, description: "Sessions revoked." });
       setRevokeTarget(null);
       void load();
     } catch (err) {
@@ -104,6 +105,7 @@ export default function AdminAdmins() {
             <SelectItem value="all">All privileged roles</SelectItem>
             <SelectItem value="SuperAdmin">SuperAdmin</SelectItem>
             <SelectItem value="InstitutionAdmin">InstitutionAdmin</SelectItem>
+            <SelectItem value="SystemUser">SystemUser (Legacy)</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -193,9 +195,18 @@ export default function AdminAdmins() {
           <AlertDialogHeader>
             <AlertDialogTitle>Demote Administrator?</AlertDialogTitle>
             <AlertDialogDescription>
-              {revokeTarget?.name} ({revokeTarget?.email}) will be changed to Teacher and signed out of active sessions. The last active SuperAdmin is protected server-side.
+              {revokeTarget?.name} ({revokeTarget?.email}) will be signed out of active sessions. The last active SuperAdmin is protected server-side.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Select value={demoteRole} onValueChange={(v) => setDemoteRole(v as "Teacher" | "Student")}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Teacher">Teacher</SelectItem>
+                <SelectItem value="Student">Student</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => void handleDemote()}>Confirm</AlertDialogAction>

@@ -1,99 +1,100 @@
 import api from "./api";
+import { UserSessionItem } from "@/types/user";
 
 class AuthService {
-    async login(email: string, password: string): Promise<any> {
-        try {
-            const res = await api.post(`/auth/login`, { email, password });
-            return res.data;
-        } catch (error) {
-            console.error('Error logging in', error);
-            throw error;
-        }
-    }
+  async login(email: string, password: string): Promise<{ access_token: string }> {
+    const res = await api.post(`/auth/login`, { email, password });
+    return res.data;
+  }
 
-    async signup(data: any): Promise<any> {
-        try {
-            const res = await api.post(`/auth/signup`, data);
-            return res.data;
-        } catch (error) {
-            console.error('Error signing up', error);
-            throw error;
-        }
-    }
+  async signup(data: { name: string; email: string; password: string; role: string }): Promise<{ access_token: string }> {
+    const res = await api.post(`/auth/signup`, data);
+    return res.data;
+  }
 
-    async me(): Promise<any> {
-        try {
-            const res = await api.get(`/auth/me`);
-            return res.data;
-        } catch (error) {
-            console.error('Error fetching user data', error);
-            throw error;
-        }
-    }
+  async refresh(): Promise<{ access_token: string }> {
+    const res = await api.post(`/auth/refresh`, {});
+    return res.data;
+  }
 
-    async changeAvater(file: File): Promise<any> {
-        try {
-            const formData = new FormData();
-            formData.append("file", file);
+  async logout(): Promise<{ success: boolean }> {
+    const res = await api.post(`/auth/logout`, {});
+    return res.data;
+  }
 
-            const response = await api.post(`/auth/me/avatar`, formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-            });
-            return { data: response.data };
-        } catch (error) {
-            console.error("Error updating avater:", error);
-            return {
-                error: error?.response?.data?.message || error.message || "Something went wrong",
-            };
-        }
-    }
+  async logoutAll(): Promise<{ success: boolean }> {
+    const res = await api.post(`/auth/logout-all`, {});
+    return res.data;
+  }
 
-    async changePassword(data: {
-        oldPassword: string,
-        newPassword: string
-    }): Promise<any> {
-        try {
-            const res = await api.put(`/auth/password`, data);
-            return res.data;
-        } catch (error) {
-            console.error('Error changing password', error);
-            throw error;
-        }
-    }
+  async getSessions(): Promise<UserSessionItem[]> {
+    const res = await api.get<UserSessionItem[]>(`/auth/sessions`);
+    return res.data;
+  }
 
-    async forgotPassword(email: string): Promise<any> {
-        try {
-            const res = await api.post(`/auth/forgot-password`, { email });
-            return res.data;
-        } catch (error) {
-            console.error('Error requesting forgot password', error);
-            throw error;
-        }
-    }
+  async revokeSession(sessionId: string): Promise<{ success: boolean }> {
+    const res = await api.delete(`/auth/sessions/${sessionId}`);
+    return res.data;
+  }
 
-    async resetPassword(data: {
-        email: string;
-        otp: string;
-        newPassword: string;
-    }): Promise<any> {
-        try {
-            const res = await api.post(`/auth/reset-password`, data);
-            return res.data;
-        } catch (error) {
-            console.error('Error resetting password', error);
-            throw error;
-        }
-    }
+  async me(): Promise<any> {
+    const res = await api.get(`/auth/me`);
+    return res.data;
+  }
 
-    async verifyResetOtp(data: { email: string; otp: string }): Promise<any> {
-        try {
-            const res = await api.post(`/auth/verify-reset-otp`, data);
-            return res.data;
-        } catch (error) {
-            console.error('Error verifying reset OTP', error);
-            throw error;
-        }
-    }
+  async updateProfile(name: string): Promise<any> {
+    const res = await api.patch(`/auth/me`, { name });
+    return res.data;
+  }
+
+  async deactivateSelf(password: string, reason?: string): Promise<{ success: boolean }> {
+    const res = await api.delete(`/auth/me`, { data: { password, reason } });
+    return res.data;
+  }
+
+  async changeAvatar(file: File): Promise<any> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await api.post(`/auth/me/avatar`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return response.data;
+  }
+
+  // Backward-compatible alias
+  async changeAvater(file: File): Promise<any> {
+    return { data: await this.changeAvatar(file) };
+  }
+
+  async changePassword(data: { oldPassword: string; newPassword: string }): Promise<any> {
+    const res = await api.put(`/auth/password`, data);
+    return res.data;
+  }
+
+  async forgotPassword(email: string): Promise<any> {
+    const res = await api.post(`/auth/forgot-password`, { email });
+    return res.data;
+  }
+
+  async resetPassword(data: { email: string; otp: string; newPassword: string }): Promise<any> {
+    const res = await api.post(`/auth/reset-password`, data);
+    return res.data;
+  }
+
+  async verifyResetOtp(data: { email: string; otp: string }): Promise<any> {
+    const res = await api.post(`/auth/verify-reset-otp`, data);
+    return res.data;
+  }
+
+  async verifyEmail(token: string): Promise<{ message: string }> {
+    const res = await api.post(`/auth/verify-email`, { token });
+    return res.data;
+  }
+
+  async resendVerification(): Promise<{ message: string }> {
+    const res = await api.post(`/auth/resend-verification`, {});
+    return res.data;
+  }
 }
 
 export default new AuthService();

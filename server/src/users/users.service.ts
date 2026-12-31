@@ -74,7 +74,42 @@ export class UsersService {
   }
 
   async recordLastLogin(userId: string): Promise<void> {
-    await this.usersRepository.update({ id: userId }, { lastLoginAt: new Date() });
+    await this.usersRepository.update(
+      { id: userId },
+      { lastLoginAt: new Date(), failedLoginAttempts: 0, lockedUntil: null },
+    );
+  }
+
+  async recordFailedLogin(userId: string, maxAttempts = 5, lockDurationMs = 15 * 60 * 1000): Promise<{ attempts: number; lockedUntil: Date | null }> {
+    const result = await this.usersRepository.query(
+      `UPDATE users
+       SET "failedLoginAttempts" = "failedLoginAttempts" + 1,
+           "lockedUntil" = CASE
+             WHEN "failedLoginAttempts" + 1 >= $2 THEN $3
+             ELSE "lockedUntil"
+           END
+       WHERE id = $1
+       RETURNING "failedLoginAttempts", "lockedUntil"`,
+      [userId, maxAttempts, new Date(Date.now() + lockDurationMs)],
+    );
+    const row = Array.isArray(result) ? result[0]?.[0] ?? result[0] : undefined;
+    return {
+      attempts: Number(row?.failedLoginAttempts ?? 1),
+      lockedUntil: row?.lockedUntil ? new Date(row.lockedUntil) : null,
+    };
+  }
+
+  async updateName(userId: string, name: string): Promise<User> {
+    const user = await this.findByIdWithInstitution(userId);
+    if (!user) {
+      throw new NotFoundException(`User with id ${userId} not found`);
+    }
+    user.name = name.trim();
+    return this.usersRepository.save(user);
+  }
+
+  async markEmailVerified(userId: string): Promise<void> {
+    await this.usersRepository.update({ id: userId }, { emailVerifiedAt: new Date() });
   }
 
   async incrementTokenVersion(userId: string): Promise<number> {

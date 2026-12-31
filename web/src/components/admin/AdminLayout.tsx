@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -28,6 +29,7 @@ const ADMIN_NAV_ITEMS = [
   { name: "Administrators", href: "/admin/admins", icon: UserCog },
   { name: "Platform Settings", href: "/admin/settings", icon: Settings },
   { name: "Audit Logs", href: "/admin/audit-logs", icon: FileText },
+  { name: "Auth Logs", href: "/admin/auth-logs", icon: KeyRound },
   { name: "System Health", href: "/admin/system", icon: Activity },
 ];
 
@@ -112,7 +114,7 @@ export function AdminLayout() {
               <>
                 <button
                   type="button"
-                  onClick={() => navigate("/settings")}
+                  onClick={() => navigate("/admin/account")}
                   className="flex w-full items-center gap-3 rounded-lg bg-muted p-2.5 text-left transition hover:bg-muted/80"
                 >
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground overflow-hidden">
@@ -201,7 +203,7 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => navigate("/settings")}>
+            <Button variant="ghost" size="sm" onClick={() => navigate("/admin/account")}>
               Account
             </Button>
           </div>

@@ -9,6 +9,7 @@ import { ChatController } from './chat.controller';
 import { ChatRoom } from './entities/chat-room.entity';
 import { ChatParticipant } from './entities/chat-participant.entity';
 import { Message } from './entities/message.entity';
+import { User } from 'src/users/entities/user.entity';
 import { FileModule } from 'src/fileServices/file.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ClassroomsModule } from 'src/classrooms/classrooms.module';
@@ -20,6 +21,7 @@ import { UsersModule } from 'src/users/users.module';
       ChatRoom,
       ChatParticipant,
       Message,
+      User,
     ]),
     forwardRef(() => ClassroomsModule),
     UsersModule,

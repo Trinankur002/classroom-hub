@@ -141,8 +141,12 @@ export class DoubtsService {
           actorId: user.id,
           classroomId: data.classroomId,
           targetUserId: classroom.teacherId,
-          metadata: { finalDoubt }
-        })
+          metadata: {
+            doubtId: savedDoubt.id,
+            classroomId: data.classroomId,
+            snippet: (data.doubtDescribtion || '').slice(0, 140),
+          },
+        });
 
         return finalDoubt;
       });
@@ -308,6 +312,7 @@ export class DoubtsService {
 
     // --- Student Role ---
     if (user.role === Role.Student) {
+      await this.classroomService.assertUserBelongsToClassroom(user.id, classroomId);
       return await this.doubtsRepository.find({
         ...queryOptions,
         where: {

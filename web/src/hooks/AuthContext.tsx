@@ -4,13 +4,25 @@ import { useToast } from "./use-toast";
 import { useNavigate } from "react-router-dom";
 import AuthService from "@/services/authservice";
 import { IClassroomUser } from "@/types/user";
+import { disconnectGlobalSocket } from "@/services/socketService";
+import { disconnectNotificationSocket } from "@/features/notifications/socket";
+import { liveSessionSocketService } from "@/services/live-session.socket.service";
 
 export function getDefaultRouteForRole(role?: string): string {
   const normalized = (role || "").toString().toLowerCase();
   if (normalized === "superadmin") {
     return "/admin";
   }
+  if (normalized === "institutionadmin") {
+    return "/institution";
+  }
   return "/dashboard";
+}
+
+function disconnectAllSockets() {
+  disconnectGlobalSocket();
+  disconnectNotificationSocket();
+  liveSessionSocketService.disconnect();
 }
 
 function extractApiError(error: unknown): string {
@@ -91,6 +103,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     void verifyToken();
   }, [updateUser]);
 
+  // Cross-tab logout synchronization
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === "token" && !event.newValue) {
+        disconnectAllSockets();
+        setUser(null);
+        setIsAuthenticated(false);
+        queryClient.clear();
+        navigate("/login");
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [navigate, queryClient]);
+
   const login = async (data: { email: string; password: string }) => {
     setIsLoading(true);
     try {
@@ -160,6 +187,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = () => {
+    void AuthService.logout().catch(() => {});
+    disconnectAllSockets();
     localStorage.removeItem("token");
     updateUser(null);
     queryClient.clear();

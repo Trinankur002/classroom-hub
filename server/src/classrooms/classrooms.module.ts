@@ -15,6 +15,7 @@ import { Doubts } from 'src/doubts/doubts.entity';
 import { LiveSession } from 'src/live-session/entities/live-session.entity';
 import { ChatRoom } from 'src/chat/entities/chat-room.entity';
 import { ChatParticipant } from 'src/chat/entities/chat-participant.entity';
+import { Institution } from 'src/institutions/entities/institution.entity';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { ChatParticipant } from 'src/chat/entities/chat-participant.entity';
       LiveSession,
       ChatRoom,
       ChatParticipant,
+      Institution,
     ]),
     FileModule,
     UsersModule,

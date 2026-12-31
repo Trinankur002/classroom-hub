@@ -13,11 +13,14 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiParam } from '@nestjs/swagger';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { RolesGuard } from 'src/auth/roles.guard';
+import { Roles } from 'src/auth/roles.decorator';
 import { Role } from 'src/users/entities/role.enum';
 import { AssignmentService } from './assignment.service';
 import { AssignmentSubmissionStatus } from './assignment.entity';
+import { GradeSubmissionDto } from './dto/grade-submission.dto';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 @Controller('assignments')
 export class AssignmentsController {
@@ -94,27 +97,13 @@ export class AssignmentsController {
   }
 
   @Patch('submission/:submissionId/grade')
+  @Roles(Role.Teacher)
   @ApiParam({ name: 'submissionId' })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        grade: { type: 'number', nullable: true },
-        feedback: { type: 'string', nullable: true },
-        status: { type: 'string', enum: Object.values(AssignmentSubmissionStatus), nullable: true },
-        isResubmission: { type: 'boolean', nullable: true },
-      },
-    },
-  })
+  @ApiBody({ type: GradeSubmissionDto })
   gradeSubmission(
     @Request() req,
     @Param('submissionId') submissionId: string,
-    @Body() body: {
-      grade?: number;
-      feedback?: string;
-      status?: AssignmentSubmissionStatus;
-      isResubmission?: boolean;
-    },
+    @Body() body: GradeSubmissionDto,
   ) {
     return this.assignmentsService.gradeSubmission(submissionId, (req as any).user, body);
   }

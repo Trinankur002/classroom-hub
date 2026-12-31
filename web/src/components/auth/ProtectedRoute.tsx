@@ -26,7 +26,7 @@ const ProtectedRoute = ({ allowedRoles }: ProtectedRouteProps) => {
     const userRole = (user.role || "").toString().toLowerCase();
     const isAllowed = allowedRoles.some((r) => r.toLowerCase() === userRole);
     if (!isAllowed) {
-      return <Navigate to={getDefaultRouteForRole(user.role)} replace />;
+      return <Navigate to="/403" replace />;
     }
   }
 

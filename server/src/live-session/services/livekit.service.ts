@@ -36,6 +36,7 @@ export class LivekitService {
             {
                 identity: userId,
                 name: userName || userId,
+                ttl: '2h',
             },
         );
 

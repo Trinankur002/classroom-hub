@@ -39,7 +39,7 @@ function formatDate(value?: string | null) {
 export default function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const userRole = user.role.toString().toLowerCase();
+  const userRole = (user?.role || "").toString().toLowerCase();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [feed, setFeed] = useState<DashboardFeed | null>(null);
   const [topDoubtClassroom, setTopDoubtClassroom] = useState<DashboardTopDoubtClassroom | null>(null);

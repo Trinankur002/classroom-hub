@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -9,6 +7,7 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { createGatewayCorsOrigin } from 'src/common/cors.config';
+import { WsAuthService } from 'src/auth/ws-auth.service';
 
 @WebSocketGateway({
   namespace: '/notifications',
@@ -21,33 +20,18 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
 
   private readonly logger = new Logger(NotificationGateway.name);
 
-  constructor(
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly wsAuthService: WsAuthService) {}
 
   async handleConnection(client: Socket) {
     try {
-      const authToken = client.handshake.auth?.token as string | undefined;
-      const token = authToken?.startsWith('Bearer ')
-        ? authToken.slice(7)
-        : authToken;
-
-      if (!token) {
+      const verified = await this.wsAuthService.authenticateSocket(client);
+      if (!verified) {
+        this.logger.warn('Rejected unauthorized notification socket connection');
         client.disconnect(true);
         return;
       }
 
-      const payload = this.jwtService.verify(token, {
-        secret: this.configService.get<string>('JWT_SECRET'),
-      });
-
-      const userId = payload?.sub ?? payload?.userId ?? payload?.id;
-      if (!userId) {
-        client.disconnect(true);
-        return;
-      }
-
+      const userId = verified.user.id;
       client.join(userId);
       client.data.userId = userId;
     } catch (error) {

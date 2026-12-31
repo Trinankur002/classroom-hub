@@ -35,7 +35,16 @@ export class DashboardService {
     private readonly participantSessionRepo: Repository<ParticipantSession>,
   ) {}
 
+  private ensureClassroomRole(user: User) {
+    if (user.role !== Role.Teacher && user.role !== Role.Student) {
+      throw new ForbiddenException(
+        'Classroom dashboard is only available for Teacher and Student accounts.',
+      );
+    }
+  }
+
   async getSummary(user: User) {
+    this.ensureClassroomRole(user);
     const classrooms = await this.getUserClassrooms(user);
     const classroomIds = classrooms.map((classroom) => classroom.id);
 
@@ -117,6 +126,7 @@ export class DashboardService {
   }
 
   async getFeed(user: User) {
+    this.ensureClassroomRole(user);
     const classrooms = await this.getUserClassrooms(user);
     const classroomIds = classrooms.map((classroom) => classroom.id);
 
@@ -222,6 +232,7 @@ export class DashboardService {
   }
 
   async getProgress(user: User) {
+    this.ensureClassroomRole(user);
     const classrooms = await this.getUserClassrooms(user);
     const classroomIds = classrooms.map((classroom) => classroom.id);
 

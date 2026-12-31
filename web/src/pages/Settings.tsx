@@ -136,10 +136,13 @@ export default function Settings() {
       const prefs = await notificationsApi.getPreferences();
       const browserPermissionGranted =
         typeof Notification !== "undefined" ? Notification.permission === "granted" : false;
-      const normalizedPrefs = {
-        ...prefs,
+      const normalizedPrefs: NotificationPreferences = {
+        email: Boolean(prefs.email),
         // Reflect local browser permission without overwriting the user's server-side preference for other devices
-        push: browserPermissionGranted ? prefs.push : false,
+        push: browserPermissionGranted ? Boolean(prefs.push) : false,
+        messages: Boolean(prefs.messages),
+        assignments: Boolean(prefs.assignments),
+        grades: Boolean(prefs.grades),
       };
       setNotifications(normalizedPrefs);
       previousPushValueRef.current = normalizedPrefs.push;
@@ -276,7 +279,7 @@ export default function Settings() {
       const blob = await getCroppedImg(selectedImageDataUrl, croppedAreaPixels);
       const file = new File([blob], `avatar_${user?.id ?? "me"}.png`, { type: "image/png" });
 
-      await AuthService.changeAvater(file);
+      await AuthService.changeAvatar(file);
       const refreshed = await refreshUser();
       if (refreshed) {
         setUser(refreshed);
@@ -286,9 +289,10 @@ export default function Settings() {
       setIsCropOpen(false);
       setSelectedImageDataUrl(null);
       toast({ title: "Avatar updated", description: "Your avatar was successfully updated." });
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast({ title: "Upload failed", description: "Could not upload avatar.", variant: "destructive" });
+      const msg = err?.response?.data?.message || err?.message || "Could not upload avatar.";
+      toast({ title: "Upload failed", description: Array.isArray(msg) ? msg.join(", ") : msg, variant: "destructive" });
     } finally {
       setIsUploading(false);
     }

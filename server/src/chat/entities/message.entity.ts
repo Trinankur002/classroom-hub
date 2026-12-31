@@ -1,32 +1,51 @@
-import { FileEntity } from "src/fileServices/file.entity";
-import { User } from "src/users/entities/user.entity";
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, OneToMany, ManyToOne, JoinColumn } from "typeorm";
+import { FileEntity } from 'src/fileServices/file.entity';
+import { User } from 'src/users/entities/user.entity';
+import { ChatRoom } from './chat-room.entity';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  OneToMany,
+  ManyToOne,
+  JoinColumn,
+  Index,
+} from 'typeorm';
 
 @Entity('messages')
 export class Message {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @PrimaryGeneratedColumn('uuid')
-    id: string;
+  @Index('IDX_messages_roomId')
+  @Column({ type: 'uuid' })
+  roomId: string;
 
-    @Column()
-    roomId: string;
+  @ManyToOne(() => ChatRoom, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'roomId' })
+  room?: ChatRoom;
 
-    @Column()
-    senderId: string;
+  @Index('IDX_messages_senderId')
+  @Column({ type: 'uuid' })
+  senderId: string;
 
-    @Column('text')
-    content: string;
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'senderId' })
+  sender?: User;
 
-    @Column({ type: 'uuid', nullable: true })
-    mentionedUserId: string | null;
+  @Column('text')
+  content: string;
 
-    @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
-    @JoinColumn({ name: 'mentionedUserId', referencedColumnName: 'id' })
-    mentionedUser: User | null;
+  @Column({ type: 'uuid', nullable: true })
+  mentionedUserId: string | null;
 
-    @OneToMany(() => FileEntity, (file) => file.message, { cascade: true, nullable: true })
-    files: FileEntity[];
+  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'mentionedUserId', referencedColumnName: 'id' })
+  mentionedUser: User | null;
 
-    @CreateDateColumn()
-    createdAt: Date;
+  @OneToMany(() => FileEntity, (file) => file.message, { cascade: true, nullable: true })
+  files: FileEntity[];
+
+  @CreateDateColumn()
+  createdAt: Date;
 }

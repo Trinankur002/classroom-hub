@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, LogOut, Search, ShieldAlert, Users } from "lucide-react";
+import { Archive, Edit2, KeyRound, LogOut, Plus, RotateCcw, Search, ShieldAlert, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,20 +55,42 @@ export default function AdminUsers() {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [institutionFilter, setInstitutionFilter] = useState("all");
   const [loading, setLoading] = useState(true);
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "Student",
+    institutionId: "none",
+  });
+
+  const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    email: "",
+    institutionId: "none",
+    reason: "",
+  });
+
   const [roleTarget, setRoleTarget] = useState<AdminUser | null>(null);
-  const [nextRole, setNextRole] = useState("Student");
+  const [nextRole, setNextRole] = useState("");
   const [nextInstitutionId, setNextInstitutionId] = useState<string>("none");
   const [roleReason, setRoleReason] = useState("");
 
   const [statusTarget, setStatusTarget] = useState<AdminUser | null>(null);
   const [statusReason, setStatusReason] = useState("");
 
+  const [suspendTarget, setSuspendTarget] = useState<AdminUser | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
+
+  const [archiveTarget, setArchiveTarget] = useState<AdminUser | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
 
   const load = useCallback(async () => {
@@ -78,7 +100,14 @@ export default function AdminUsers() {
         search: search.trim() || undefined,
         role: roleFilter === "all" ? undefined : roleFilter,
         isActive:
-          statusFilter === "all" ? "" : statusFilter === "active",
+          statusFilter === "active"
+            ? true
+            : statusFilter === "inactive"
+              ? false
+              : "",
+        includeArchived: statusFilter === "archived",
+        status: statusFilter === "archived" ? "archived" : statusFilter === "suspended" ? "suspended" : undefined,
+        institutionId: institutionFilter === "all" ? undefined : institutionFilter,
         page,
         limit,
       });
@@ -93,7 +122,7 @@ export default function AdminUsers() {
     } finally {
       setLoading(false);
     }
-  }, [page, roleFilter, search, statusFilter, toast]);
+  }, [institutionFilter, page, roleFilter, search, statusFilter, toast]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -127,26 +156,100 @@ export default function AdminUsers() {
     }
   };
 
+  const openEditDialog = (user: AdminUser) => {
+    setEditTarget(user);
+    setEditForm({
+      name: user.name,
+      email: user.email,
+      institutionId: user.institutionId || "none",
+      reason: "",
+    });
+  };
+
   const openRoleDialog = (user: AdminUser) => {
     setRoleTarget(user);
-    setNextRole(user.role === "SystemUser" ? "SuperAdmin" : String(user.role));
+    // Security safeguard: never auto-default legacy SystemUser to SuperAdmin
+    setNextRole(user.role === "SystemUser" ? "" : String(user.role));
     setNextInstitutionId(user.institutionId || "none");
     setRoleReason("");
   };
 
-  const handleSaveRole = async () => {
-    if (!roleTarget) return;
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
     try {
-      await adminService.updateUserRole(roleTarget.id, {
-        role: nextRole,
+      await adminService.createUser({
+        name: createForm.name.trim(),
+        email: createForm.email.trim(),
+        password: createForm.password,
+        role: createForm.role,
         institutionId:
-          nextRole === "SuperAdmin"
+          createForm.role === "SuperAdmin"
             ? null
-            : nextInstitutionId === "none"
+            : createForm.institutionId === "none"
               ? null
-              : nextInstitutionId,
-        reason: roleReason.trim() || undefined,
+              : createForm.institutionId,
       });
+      toast({ title: "User created", description: createForm.email });
+      setCreateOpen(false);
+      setCreateForm({ name: "", email: "", password: "", role: "Student", institutionId: "none" });
+      void load();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Create failed", description: extractAdminError(err) });
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    try {
+      await adminService.updateUser(editTarget.id, {
+        name: editForm.name.trim(),
+        email: editForm.email.trim(),
+        institutionId:
+          editTarget.role === "SuperAdmin"
+            ? null
+            : editForm.institutionId === "none"
+              ? null
+              : editForm.institutionId,
+        reason: editForm.reason.trim() || undefined,
+      });
+      toast({ title: "User updated" });
+      setEditTarget(null);
+      void load();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Update failed", description: extractAdminError(err) });
+    }
+  };
+
+  const handleSaveRole = async () => {
+    if (!roleTarget || !nextRole) {
+      toast({ variant: "destructive", title: "Please select a role" });
+      return;
+    }
+    try {
+      if (roleTarget.role === "SystemUser") {
+        await adminService.migrateSystemUser(roleTarget.id, {
+          targetRole: nextRole,
+          institutionId:
+            nextRole === "SuperAdmin"
+              ? null
+              : nextInstitutionId === "none"
+                ? null
+                : nextInstitutionId,
+          reason: roleReason.trim() || undefined,
+        });
+      } else {
+        await adminService.updateUserRole(roleTarget.id, {
+          role: nextRole,
+          institutionId:
+            nextRole === "SuperAdmin"
+              ? null
+              : nextInstitutionId === "none"
+                ? null
+                : nextInstitutionId,
+          reason: roleReason.trim() || undefined,
+        });
+      }
       toast({ title: "User role updated", description: "Active sessions were revoked." });
       setRoleTarget(null);
       void load();
@@ -173,6 +276,41 @@ export default function AdminUsers() {
     }
   };
 
+  const handleSuspend = async () => {
+    if (!suspendTarget) return;
+    try {
+      await adminService.suspendUser(suspendTarget.id, suspendReason.trim() || undefined);
+      toast({ title: "Account suspended", description: `${suspendTarget.email} was signed out.` });
+      setSuspendTarget(null);
+      setSuspendReason("");
+      void load();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Suspend failed", description: extractAdminError(err) });
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    try {
+      await adminService.archiveUser(archiveTarget.id);
+      toast({ title: "Account archived", description: `${archiveTarget.email} can no longer sign in.` });
+      setArchiveTarget(null);
+      void load();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Archive failed", description: extractAdminError(err) });
+    }
+  };
+
+  const handleRestore = async (user: AdminUser) => {
+    try {
+      await adminService.restoreUser(user.id);
+      toast({ title: "Account restored", description: `${user.email} is active again.` });
+      void load();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Restore failed", description: extractAdminError(err) });
+    }
+  };
+
   const handleRevokeSessions = async () => {
     if (!revokeTarget) return;
     try {
@@ -186,8 +324,19 @@ export default function AdminUsers() {
 
   const handleTriggerReset = async (user: AdminUser) => {
     try {
-      await adminService.triggerPasswordReset(user.id);
-      toast({ title: "Password reset triggered", description: `OTP email queued for ${user.email}` });
+      const res = (await adminService.triggerPasswordReset(user.id)) as {
+        message: string;
+        deliveryStatus?: string;
+      };
+      if (res.deliveryStatus && res.deliveryStatus !== "sent") {
+        toast({
+          variant: "destructive",
+          title: "Password reset not delivered",
+          description: `Status: ${res.deliveryStatus}`,
+        });
+        return;
+      }
+      toast({ title: "Password reset sent", description: `OTP email sent to ${user.email}` });
     } catch (err) {
       toast({ variant: "destructive", title: "Failed to trigger reset", description: extractAdminError(err) });
     }
@@ -197,15 +346,21 @@ export default function AdminUsers() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Users</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Search, inspect, and manage accounts across all institutions.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">Users</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Create, search, inspect, and manage accounts across all institutions.
+          </p>
+        </div>
+        <Button className="gap-2" onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          New User
+        </Button>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search by name or email..."
@@ -237,19 +392,40 @@ export default function AdminUsers() {
           </SelectContent>
         </Select>
         <Select
+          value={institutionFilter}
+          onValueChange={(value) => {
+            setPage(1);
+            setInstitutionFilter(value);
+          }}
+        >
+          <SelectTrigger className="w-52">
+            <SelectValue placeholder="All institutions" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All institutions</SelectItem>
+            {institutions.map((inst) => (
+              <SelectItem key={inst.id} value={inst.id}>
+                {inst.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
           value={statusFilter}
           onValueChange={(value) => {
             setPage(1);
             setStatusFilter(value);
           }}
         >
-          <SelectTrigger className="w-36">
+          <SelectTrigger className="w-40">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="all">All active/inactive</SelectItem>
             <SelectItem value="active">Active</SelectItem>
             <SelectItem value="inactive">Inactive</SelectItem>
+            <SelectItem value="suspended">Suspended</SelectItem>
+            <SelectItem value="archived">Archived</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -291,7 +467,7 @@ export default function AdminUsers() {
                         </button>
                       </TableCell>
                       <TableCell>
-                        <Badge variant={u.role === "SuperAdmin" ? "default" : "outline"}>
+                        <Badge variant={u.role === "SuperAdmin" ? "default" : u.role === "SystemUser" ? "destructive" : "outline"}>
                           {u.role}
                         </Badge>
                       </TableCell>
@@ -299,23 +475,52 @@ export default function AdminUsers() {
                         {u.institution?.name || "Standalone"}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={u.isActive ? "secondary" : "destructive"}>
-                          {u.isActive ? "Active" : "Inactive"}
+                        <Badge variant={u.isActive && !u.deletedAt ? "secondary" : "destructive"} className="capitalize">
+                          {u.deletedAt ? "archived" : u.status || (u.isActive ? "active" : "inactive")}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          <Button variant="outline" size="sm" onClick={() => openRoleDialog(u)}>
-                            Role
-                          </Button>
-                          <Button
-                            variant={u.isActive ? "destructive" : "default"}
-                            size="sm"
-                            disabled={u.id === currentUser?.id && u.isActive}
-                            onClick={() => setStatusTarget(u)}
-                          >
-                            {u.isActive ? "Deactivate" : "Activate"}
-                          </Button>
+                          {u.deletedAt ? (
+                            <Button variant="outline" size="sm" className="gap-1" onClick={() => void handleRestore(u)}>
+                              <RotateCcw className="h-3.5 w-3.5" /> Restore
+                            </Button>
+                          ) : (
+                            <>
+                              <Button variant="outline" size="sm" onClick={() => openEditDialog(u)}>
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button variant="outline" size="sm" onClick={() => openRoleDialog(u)}>
+                                {u.role === "SystemUser" ? "Migrate" : "Role"}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={u.id === currentUser?.id}
+                                onClick={() => setSuspendTarget(u)}
+                              >
+                                Suspend
+                              </Button>
+                              <Button
+                                variant={u.isActive ? "destructive" : "default"}
+                                size="sm"
+                                disabled={u.id === currentUser?.id && u.isActive}
+                                onClick={() => setStatusTarget(u)}
+                              >
+                                {u.isActive ? "Deactivate" : "Activate"}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={u.id === currentUser?.id}
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setArchiveTarget(u)}
+                                aria-label="Archive user"
+                              >
+                                <Archive className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -341,6 +546,101 @@ export default function AdminUsers() {
         </div>
       )}
 
+      {/* Create User Dialog */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create User Account</DialogTitle>
+            <DialogDescription>Provision a new account directly from the Super Admin console.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateUser} className="space-y-4">
+            <div className="space-y-2">
+              <Label>Full Name *</Label>
+              <Input value={createForm.name} onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))} required />
+            </div>
+            <div className="space-y-2">
+              <Label>Email *</Label>
+              <Input type="email" value={createForm.email} onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))} required />
+            </div>
+            <div className="space-y-2">
+              <Label>Initial Password (min 8 chars) *</Label>
+              <Input type="password" minLength={8} value={createForm.password} onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))} required />
+            </div>
+            <div className="space-y-2">
+              <Label>Role</Label>
+              <Select value={createForm.role} onValueChange={(v) => setCreateForm((f) => ({ ...f, role: v }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Student">Student</SelectItem>
+                  <SelectItem value="Teacher">Teacher</SelectItem>
+                  <SelectItem value="InstitutionAdmin">InstitutionAdmin</SelectItem>
+                  <SelectItem value="SuperAdmin">SuperAdmin</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {createForm.role !== "SuperAdmin" && (
+              <div className="space-y-2">
+                <Label>Institution {createForm.role === "InstitutionAdmin" ? "*" : "(optional)"}</Label>
+                <Select value={createForm.institutionId} onValueChange={(v) => setCreateForm((f) => ({ ...f, institutionId: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Standalone (None)</SelectItem>
+                    {institutions.map((inst) => (
+                      <SelectItem key={inst.id} value={inst.id}>{inst.name} ({inst.code})</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button type="submit">Create User</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit User Dialog */}
+      <Dialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit User Details</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="space-y-2">
+              <Label>Full Name</Label>
+              <Input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} required />
+            </div>
+            <div className="space-y-2">
+              <Label>Email</Label>
+              <Input type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} required />
+            </div>
+            {editTarget?.role !== "SuperAdmin" && (
+              <div className="space-y-2">
+                <Label>Institution</Label>
+                <Select value={editForm.institutionId} onValueChange={(v) => setEditForm((f) => ({ ...f, institutionId: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Standalone (None)</SelectItem>
+                    {institutions.map((inst) => (
+                      <SelectItem key={inst.id} value={inst.id}>{inst.name} ({inst.code})</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label>Reason (optional)</Label>
+              <Input value={editForm.reason} onChange={(e) => setEditForm((f) => ({ ...f, reason: e.target.value }))} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>Cancel</Button>
+              <Button type="submit">Save Changes</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* User Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
         <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
@@ -359,11 +659,14 @@ export default function AdminUsers() {
                 <p className="text-sm text-muted-foreground">{detail.user.email}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Badge>{detail.user.role}</Badge>
-                  <Badge variant={detail.user.isActive ? "secondary" : "destructive"}>
-                    {detail.user.isActive ? "Active" : "Inactive"}
+                  <Badge variant={detail.user.isActive ? "secondary" : "destructive"} className="capitalize">
+                    {detail.user.status || (detail.user.isActive ? "active" : "inactive")}
                   </Badge>
                   <Badge variant="outline">
                     {detail.user.institution?.name || "Standalone"}
+                  </Badge>
+                  <Badge variant={detail.user.emailVerifiedAt ? "secondary" : "outline"}>
+                    {detail.user.emailVerifiedAt ? "Email Verified" : "Unverified"}
                   </Badge>
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
@@ -421,20 +724,22 @@ export default function AdminUsers() {
         </DialogContent>
       </Dialog>
 
-      {/* Change Role Dialog */}
+      {/* Change Role / Migrate Legacy SystemUser Dialog */}
       <Dialog open={!!roleTarget} onOpenChange={(open) => !open && setRoleTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Update User Role</DialogTitle>
+            <DialogTitle>
+              {roleTarget?.role === "SystemUser" ? "Migrate Legacy SystemUser" : "Update User Role"}
+            </DialogTitle>
             <DialogDescription>
               Changing role or institution revokes active sessions for {roleTarget?.email}.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label>Role *</Label>
               <Select value={nextRole} onValueChange={setNextRole}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Explicitly choose target role..." /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Student">Student</SelectItem>
                   <SelectItem value="Teacher">Teacher</SelectItem>
@@ -443,7 +748,7 @@ export default function AdminUsers() {
                 </SelectContent>
               </Select>
             </div>
-            {nextRole !== "SuperAdmin" && (
+            {nextRole && nextRole !== "SuperAdmin" && (
               <div className="space-y-2">
                 <Label>Institution {nextRole === "InstitutionAdmin" ? "*" : "(optional)"}</Label>
                 <Select value={nextInstitutionId} onValueChange={setNextInstitutionId}>
@@ -470,7 +775,7 @@ export default function AdminUsers() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRoleTarget(null)}>Cancel</Button>
-            <Button onClick={() => void handleSaveRole()}>Save Role</Button>
+            <Button disabled={!nextRole} onClick={() => void handleSaveRole()}>Save Role</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -496,6 +801,42 @@ export default function AdminUsers() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => void handleToggleStatus()}>Confirm</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Suspend Confirmation */}
+      <AlertDialog open={!!suspendTarget} onOpenChange={(open) => !open && setSuspendTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Suspend account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {suspendTarget?.email} will be immediately suspended and signed out of all devices.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 py-2">
+            <Label>Suspension reason</Label>
+            <Input value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} placeholder="Policy violation, security review, etc." />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleSuspend()}>Suspend</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Archive Confirmation */}
+      <AlertDialog open={!!archiveTarget} onOpenChange={(open) => !open && setArchiveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {archiveTarget?.email} will be soft-deleted, signed out immediately, and hidden from active listings. You can restore it later from the Archived filter.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleArchive()}>Archive</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

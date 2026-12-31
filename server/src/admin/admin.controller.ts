@@ -22,17 +22,26 @@ import { AdminDashboardService } from './admin-dashboard.service';
 import { AdminInstitutionsService } from './admin-institutions.service';
 import { AdminUsersService } from './admin-users.service';
 import { AdminAuditService } from './admin-audit.service';
+import { AdminAuthLogsService } from './admin-auth-logs.service';
 import { extractAuditActor } from './request-meta.util';
 import { AdminDashboardQueryDto } from './dto/admin-dashboard-query.dto';
 import {
   AssignInstitutionAdminDto,
   CreateInstitutionDto,
   ListInstitutionsQueryDto,
+  RemoveInstitutionAdminQueryDto,
   UpdateInstitutionDto,
+  UpdateInstitutionSettingsDto,
   UpdateInstitutionStatusDto,
 } from './dto/institution.dto';
 import {
+  CreateAdminUserDto,
+  ListAuthEventsQueryDto,
+  ListClassroomsQueryDto,
   ListUsersQueryDto,
+  MigrateSystemUserDto,
+  SuspendUserDto,
+  UpdateAdminUserDto,
   UpdateUserRoleDto,
   UpdateUserStatusDto,
 } from './dto/admin-user.dto';
@@ -62,6 +71,7 @@ export class AdminController {
     private readonly institutionsService: AdminInstitutionsService,
     private readonly usersService: AdminUsersService,
     private readonly auditService: AdminAuditService,
+    private readonly authLogsService: AdminAuthLogsService,
     private readonly settingsService: PlatformSettingsService,
     private readonly appService: AppService,
   ) {}
@@ -104,6 +114,15 @@ export class AdminController {
     return this.institutionsService.update(id, dto, extractAuditActor(req));
   }
 
+  @Patch('institutions/:id/settings')
+  updateInstitutionSettings(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateInstitutionSettingsDto,
+    @Request() req: any,
+  ) {
+    return this.institutionsService.updateSettings(id, dto, extractAuditActor(req));
+  }
+
   @Patch('institutions/:id/status')
   updateInstitutionStatus(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -111,6 +130,14 @@ export class AdminController {
     @Request() req: any,
   ) {
     return this.institutionsService.updateStatus(id, dto, extractAuditActor(req));
+  }
+
+  @Delete('institutions/:id')
+  archiveOrDeleteInstitution(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Request() req: any,
+  ) {
+    return this.institutionsService.archiveOrDelete(id, extractAuditActor(req));
   }
 
   @Get('institutions/:id/admins')
@@ -131,9 +158,15 @@ export class AdminController {
   removeInstitutionAdmin(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Query() query: RemoveInstitutionAdminQueryDto,
     @Request() req: any,
   ) {
-    return this.institutionsService.removeAdmin(id, userId, extractAuditActor(req));
+    return this.institutionsService.removeAdmin(
+      id,
+      userId,
+      extractAuditActor(req),
+      query.targetRole ?? Role.Teacher,
+    );
   }
 
   @Get('institutions/:id/users')
@@ -147,15 +180,13 @@ export class AdminController {
   @Get('institutions/:id/classrooms')
   listInstitutionClassrooms(
     @Param('id', new ParseUUIDPipe()) id: string,
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('search') search?: string,
+    @Query() query: ListClassroomsQueryDto,
   ) {
     return this.usersService.listClassroomsForInstitution(
       id,
-      Number(page) || 1,
-      Number(limit) || 20,
-      search,
+      query.page ?? 1,
+      query.limit ?? 20,
+      query.search,
     );
   }
 
@@ -166,9 +197,31 @@ export class AdminController {
     return this.usersService.list(query);
   }
 
+  @Post('users')
+  createUser(@Body() dto: CreateAdminUserDto, @Request() req: any) {
+    return this.usersService.create(dto, extractAuditActor(req));
+  }
+
   @Get('users/:id')
   getUser(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.usersService.getById(id);
+  }
+
+  @Patch('users/:id')
+  updateUser(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateAdminUserDto,
+    @Request() req: any,
+  ) {
+    return this.usersService.update(id, dto, extractAuditActor(req));
+  }
+
+  @Get('users/:id/audit-logs')
+  getUserAuditLogs(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query() query: ListAuditLogsQueryDto,
+  ) {
+    return this.usersService.getUserAuditLogs(id, query.page ?? 1, query.limit ?? 25);
   }
 
   @Patch('users/:id/role')
@@ -189,6 +242,30 @@ export class AdminController {
     return this.usersService.updateStatus(id, dto, extractAuditActor(req));
   }
 
+  @Patch('users/:id/suspend')
+  suspendUser(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SuspendUserDto,
+    @Request() req: any,
+  ) {
+    return this.usersService.suspend(id, dto, extractAuditActor(req));
+  }
+
+  @Post('users/:id/reactivate')
+  reactivateUser(@Param('id', new ParseUUIDPipe()) id: string, @Request() req: any) {
+    return this.usersService.reactivate(id, extractAuditActor(req));
+  }
+
+  @Delete('users/:id')
+  archiveUser(@Param('id', new ParseUUIDPipe()) id: string, @Request() req: any) {
+    return this.usersService.archive(id, extractAuditActor(req));
+  }
+
+  @Post('users/:id/restore')
+  restoreUser(@Param('id', new ParseUUIDPipe()) id: string, @Request() req: any) {
+    return this.usersService.restore(id, extractAuditActor(req));
+  }
+
   @Post('users/:id/revoke-sessions')
   revokeUserSessions(@Param('id', new ParseUUIDPipe()) id: string, @Request() req: any) {
     return this.usersService.revokeSessions(id, extractAuditActor(req));
@@ -197,6 +274,15 @@ export class AdminController {
   @Post('users/:id/trigger-password-reset')
   triggerUserPasswordReset(@Param('id', new ParseUUIDPipe()) id: string, @Request() req: any) {
     return this.usersService.triggerPasswordReset(id, extractAuditActor(req));
+  }
+
+  @Post('system-users/:id/migrate')
+  migrateSystemUser(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: MigrateSystemUserDto,
+    @Request() req: any,
+  ) {
+    return this.usersService.migrateSystemUser(id, dto, extractAuditActor(req));
   }
 
   @Get('admins')
@@ -216,10 +302,15 @@ export class AdminController {
     return this.settingsService.updateMany(dto, extractAuditActor(req));
   }
 
-  // ---- Audit Logs (Read-only) ----
+  // ---- Audit & Authentication Logs (Read-only) ----
 
   @Get('audit-logs')
   listAuditLogs(@Query() query: ListAuditLogsQueryDto) {
     return this.auditService.list(query);
+  }
+
+  @Get('auth-logs')
+  listAuthLogs(@Query() query: ListAuthEventsQueryDto) {
+    return this.authLogsService.list(query);
   }
 }

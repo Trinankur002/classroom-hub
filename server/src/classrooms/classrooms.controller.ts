@@ -17,6 +17,8 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiParam, ApiQuery, 
 import { ClassroomsService } from './classrooms.service';
 import { CreateClassroomDto } from './dto/create-classroom.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { Role } from '../users/entities/role.enum';
 import { ClassroomResponseDto } from './dto/classroom-response.dto';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto'; // Import CreateAnnouncementDto
@@ -27,13 +29,14 @@ import { CreateCommentDto } from './dto/create-comment.dto';
 import { GetNotesQueryDto } from './dto/GetNotesQueryDto';
 
 @Controller('classrooms')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class ClassroomsController {
 
   constructor(private classroomsService: ClassroomsService) { }
 
   @Post()
+  @Roles(Role.Teacher)
   @ApiBody({ type: CreateClassroomDto })
   create(@Body() createClassroomDto: CreateClassroomDto, @Request() req) {
     if (req.user.role !== Role.Teacher) {
@@ -209,6 +212,7 @@ export class ClassroomsController {
   }
 
   @Delete('anouncement/:announcementId')
+  @Roles(Role.Teacher)
   @ApiOperation({ summary: "Deletes an announcement by ID" })
   @ApiParam({ name: "announcementId", description: "Announcement ID (UUID)", required: true, type: "string" })
   @ApiResponse({ status: 200, description: "Announcement deleted successfully" })
@@ -223,6 +227,7 @@ export class ClassroomsController {
   }
 
   @Delete('student/:studentId')
+  @Roles(Role.Teacher)
   @ApiOperation({ summary: 'Remove a student from a classroom' })
   @ApiQuery({ name: 'classroomId', description: 'Classroom ID (UUID)' })
   @ApiParam({ name: 'studentId', description: 'Student ID (UUID)' })
@@ -252,7 +257,8 @@ export class ClassroomsController {
     return { message: 'Left classroom successfully' };
   }
 
-  @Delete('delete/:classroomId') 
+  @Delete('delete/:classroomId')
+  @Roles(Role.Teacher)
   @ApiParam({ name: 'classroomId', description: 'Classroom ID (UUID)' })
   @ApiOperation({ summary: 'Delete a classroom' })
   async deleteClassRoom(

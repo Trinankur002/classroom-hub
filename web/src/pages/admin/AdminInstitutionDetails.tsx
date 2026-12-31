@@ -103,8 +103,8 @@ export default function AdminInstitutionDetails() {
         name: editForm.name.trim(),
         contactEmail: editForm.contactEmail.trim() || undefined,
         description: editForm.description.trim() || undefined,
-        maxUsers: editForm.maxUsers ? Number(editForm.maxUsers) : undefined,
-        maxClassrooms: editForm.maxClassrooms ? Number(editForm.maxClassrooms) : undefined,
+        maxUsers: editForm.maxUsers.trim() ? Number(editForm.maxUsers) : null,
+        maxClassrooms: editForm.maxClassrooms.trim() ? Number(editForm.maxClassrooms) : null,
       });
       toast({ title: "Institution updated" });
       setEditOpen(false);
@@ -120,7 +120,7 @@ export default function AdminInstitutionDetails() {
       await adminService.updateInstitutionStatus(id, {
         status: statusTarget,
         reason: statusReason.trim() || undefined,
-        revokeSessions: statusTarget === "suspended",
+        revokeSessions: statusTarget === "suspended" || statusTarget === "inactive",
       });
       toast({ title: `Institution status updated to ${statusTarget}` });
       setStatusTarget(null);
@@ -219,6 +219,28 @@ export default function AdminInstitutionDetails() {
               Suspend
             </Button>
           )}
+          <Button
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            onClick={async () => {
+              if (!id) return;
+              try {
+                const res = await adminService.archiveOrDeleteInstitution(id);
+                toast({
+                  title: res.mode === "deleted" ? "Institution deleted" : "Institution archived",
+                });
+                void load();
+              } catch (err) {
+                toast({
+                  variant: "destructive",
+                  title: "Action failed",
+                  description: extractAdminError(err),
+                });
+              }
+            }}
+          >
+            Archive / Delete
+          </Button>
         </div>
       </div>
 
